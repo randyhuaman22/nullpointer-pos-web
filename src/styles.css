@@ -101,3 +101,122 @@ button { cursor: pointer; border: 0; }
   z-index: 10;
 }
 
+.tool-circle {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  transition: 0.15s;
+}
+.tool-circle:hover { border-color: var(--wine-border); color: var(--wine); background: var(--surface-low); }
+
+.login-card-app {
+  width: min(410px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 32px 28px 24px;
+  box-shadow: var(--shadow-lg);
+}
+
+.login-brand-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.wendys-logo {
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--wine-border);
+  background: #121015;
+  flex-shrink: 0;
+}
+.wendys-logo.lg { width: 84px; height: 84px; margin-bottom: 14px; }
+.wendys-logo.md { width: 42px; height: 42px; }
+.wendys-logo.sm { width: 28px; height: 28px; border-width: 1.5px; }
+
+.login-brand-center h1 {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 0;
+  letter-spacing: -0.025em;
+}
+
+.eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 4px 0 0;
+  text-transform: uppercase;
+}
+
+.server-chip-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin: 14px 0 6px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.server-chip-bar:hover { border-color: var(--wine-border); }
+.server-chip-bar small { font-size: 11px; color: var(--muted); }
+.server-chip-bar b { font-size: 12px; font-weight: 600; color: var(--ink); word-break: break-all; }
+.server-chip-action { font-size: 11px; font-weight: 600; color: var(--wine); white-space: nowrap; }
+
+.login-footer-note {
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.sub { color: var(--muted); margin: 0 0 12px; line-height: 1.5; font-size: 12.5px; }
+
+label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin: 12px 0 5px;
+  color: var(--ink);
+}
+
+input, select, textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  background: var(--surface);
+  outline: none;
+  color: var(--ink);
+  font-size: 13.5px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--wine) !important;
+  box-shadow: 0 0 0 2px var(--wine-soft);
+}
+
+.input-icon-wrap { position: relative; display: flex; align-items: center; }
+.input-icon-wrap > .in-ico { position: absolute; left: 11px; color: var(--muted); display: inline-flex; pointer-events: none; }
+.input-icon-wrap > input { padding-left: 34px; }
+
+/* --- BOTONES NITIDOS (8px RADIOS) --- */
+.text-action, .link-btn { background: none; color: var(--wine); font-size: 12.5px; font-weight: 600; padding: 4px 0; }
+.link-btn:hover { text-decoration: underline; }
+

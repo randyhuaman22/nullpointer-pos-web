@@ -1,1 +1,204 @@
-<!-- Base inicial NullPointer POS -->
+@if (!logged()) {
+  <div class="login-shell-app">
+    <div class="login-top-tools">
+      <button type="button" class="tool-circle" (click)="toggleDarkMode()" [title]="darkMode() ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'">
+        @if (darkMode()) {
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+        } @else {
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        }
+      </button>
+      <button type="button" class="tool-circle" (click)="openServerModal()" title="Configurar servidor">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+      </button>
+    </div>
+
+    <div class="login-card-app">
+      <div class="login-brand-center">
+        <img src="logo-wendys.jpg" alt="Wendy's Food" class="wendys-logo lg">
+        <h1>Wendy's Food</h1>
+        <p class="eyebrow">SISTEMA DE GESTIÓN &amp; PUNTO DE VENTA</p>
+      </div>
+
+      @if (error()) { <div class="alert error">{{error()}} <button type="button" (click)="error.set('')">×</button></div> }
+      @if (success()) { <div class="alert success">{{success()}} <button type="button" (click)="success.set('')">×</button></div> }
+
+      <label>Código de Colaborador</label>
+      <div class="input-icon-wrap">
+        <span class="in-ico">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M15 8h2M15 12h2M7 16h10"/></svg>
+        </span>
+        <input
+          [ngModel]="code"
+          (ngModelChange)="code = ($event || '').toUpperCase().slice(0, 20)"
+          autocomplete="username"
+          placeholder="ej. MOZ001, COC001, CAJ001, ADM001">
+      </div>
+
+      <label>PIN de Acceso</label>
+      <div class="inline-form" style="flex-wrap: nowrap;">
+        <div class="input-icon-wrap" style="flex: 1;">
+          <span class="in-ico">
+            <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <input
+            [(ngModel)]="pin"
+            [type]="showPin ? 'text' : 'password'"
+            maxlength="6"
+            inputmode="numeric"
+            placeholder="••••"
+            (keyup.enter)="login()">
+        </div>
+        <button type="button" class="secondary small-btn" (click)="showPin = !showPin" style="height: 38px;">
+          {{showPin ? 'Ocultar' : 'Ver'}}
+        </button>
+      </div>
+
+      <div class="server-chip-bar" (click)="openServerModal()">
+        <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+          <span class="dot"></span>
+          <div style="min-width:0;">
+            <small>Servidor:</small>
+            <b> {{apiUrl || api.baseUrl()}}</b>
+          </div>
+        </div>
+        <span class="server-chip-action">Cambiar IP</span>
+      </div>
+
+      <button type="button" class="primary wide" [disabled]="busy() || !code.trim() || pin.length < 4" (click)="login()">
+        <span>{{busy() ? 'Conectando…' : 'Ingresar al Sistema'}}</span>
+        <span>→</span>
+      </button>
+
+      <div class="login-footer-note">
+        Wendy's Food · NullPointer POS<br>
+        Célula G5 · UPeU
+      </div>
+    </div>
+  </div>
+} @else {
+  <div class="app-shell">
+    <!-- BARRA SUPERIOR LIMPIA -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="menu-trigger" (click)="drawerOpen.set(true)" title="Abrir menú de módulos">
+          <svg class="ico" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          <img src="logo-wendys.jpg" alt="Wendy's Food" class="wendys-logo sm">
+          <span>Menú</span>
+        </button>
+        <div class="crumb">Wendy's Food <span>/</span> <b>{{title()}}</b></div>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" class="secondary small-btn" (click)="realtime.toggleSound()" [title]="realtime.soundEnabled() ? 'Silenciar alertas' : 'Activar alertas sonoras'">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span>{{realtime.soundEnabled() ? 'Sonido ON' : 'Silencio'}}</span>
+        </button>
+        <button type="button" class="secondary small-btn" (click)="toggleDarkMode()">
+          @if (darkMode()) {
+            <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2"/></svg>
+            <span>Claro</span>
+          } @else {
+            <svg class="ico" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span>Oscuro</span>
+          }
+        </button>
+        @if (colaSync().length > 0) {
+          <button type="button" class="secondary small-btn" (click)="sincronizarPendientes(false)" [disabled]="offline.syncing()">
+            Sync ({{colaSync().length}})
+          </button>
+        }
+        <span class="live" [class.offline]="offlineBanner()">
+          <i [class.off]="offlineBanner()"></i>
+          {{offlineBanner() ? 'SIN CONEXIÓN' : realtime.socketState() === 'En vivo' ? 'EN VIVO' : 'EN LÍNEA'}}
+        </span>
+        <span class="today">{{now | date:'dd MMM yyyy'}}</span>
+        <div class="avatar top-avatar" title="Mi Perfil" (click)="go('perfil')">{{(user()?.nombreCompleto || 'U').slice(0, 1)}}</div>
+      </div>
+    </header>
+
+    <!-- MENÚ DESPLEGABLE LATERAL (DRAWER) -->
+    @if (drawerOpen()) {
+      <div class="drawer-backdrop" (click)="drawerOpen.set(false)">
+        <aside class="drawer-panel" (click)="$event.stopPropagation()">
+          <div class="drawer-header">
+            <div class="drawer-brand-row">
+              <div class="drawer-brand-title">
+                <img src="logo-wendys.jpg" alt="Wendy's Food" class="wendys-logo md">
+                <div>
+                  <b>Wendy's Food</b>
+                  <small>PANEL DASHBOARD POS</small>
+                </div>
+              </div>
+              <button type="button" class="drawer-close-btn" (click)="drawerOpen.set(false)">×</button>
+            </div>
+
+            <div class="drawer-user-card">
+              <div class="drawer-user-badge">{{(user()?.codigoTrabajador || 'US').slice(0, 2)}}</div>
+              <div class="drawer-user-meta">
+                <b>{{user()?.nombreCompleto || 'Usuario'}}</b>
+                <small>
+                  <span class="dot"></span>
+                  {{user()?.codigoTrabajador}} · {{role}}
+                </small>
+              </div>
+            </div>
+          </div>
+
+          <div class="drawer-scroll">
+            @for (grp of menuGroups; track grp) {
+              @let grpItems = menuByGroup(grp);
+              @if (grpItems.length > 0) {
+                <div class="drawer-group">
+                  <button type="button" class="drawer-group-btn" (click)="toggleMenuGroup(grp)">
+                    <span>{{grp}} ({{grpItems.length}})</span>
+                    <span>{{openGroups[grp] ? '▾' : '▸'}}</span>
+                  </button>
+                  @if (openGroups[grp]) {
+                    @for (item of grpItems; track item.id) {
+                      <button type="button" class="nav-item" [class.active]="section() === item.id" (click)="go(item.id)">
+                        @switch (item.icon) {
+                          @case ('dashboard') { <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> }
+                          @case ('mesas') { <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16v4H4zM6 10v8M18 10v8M10 10v8M14 10v8"/></svg> }
+                          @case ('comanda') { <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg> }
+                          @case ('grupos') { <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M11 7h6v6M7 11v6h6"/></svg> }
+                          @case ('cocina') { <svg class="ico" viewBox="0 0 24 24"><path d="M12 2c1 4-2 6-2 10a4 4 0 0 0 8 0c0-3-2-5-2-8-1 2-3 3-4-2z"/><path d="M5 20h14"/></svg> }
+                          @case ('caja') { <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg> }
+                          @case ('comprobantes') { <svg class="ico" viewBox="0 0 24 24"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/></svg> }
+                          @case ('menu') { <svg class="ico" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg> }
+                          @case ('categorias') { <svg class="ico" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> }
+                          @case ('estaciones') { <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12"/></svg> }
+                          @case ('inventario') { <svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> }
+                          @case ('compras') { <svg class="ico" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/></svg> }
+                          @case ('mermas') { <svg class="ico" viewBox="0 0 24 24"><polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/></svg> }
+                          @case ('recetas') { <svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> }
+                          @case ('usuarios') { <svg class="ico" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> }
+                          @case ('reportes') { <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> }
+                          @case ('auditoria') { <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> }
+                          @default { <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg> }
+                        }
+                        <span>{{item.label}}</span>
+                        @if (item.id === 'cocina' && cocinaPedidos().length > 0) {
+                          <span class="nav-badge">{{cocinaPedidos().length}}</span>
+                        }
+                        @if (item.id === 'mesas' && salonListasCount > 0) {
+                          <span class="nav-badge">{{salonListasCount}}</span>
+                        }
+                        @if (item.id === 'caja' && pendientesCobro().length > 0) {
+                          <span class="nav-badge">{{pendientesCobro().length}}</span>
+                        }
+                      </button>
+                    }
+                  }
+                </div>
+              }
+            }
+          </div>
+
+          <div class="drawer-footer">
+            <button type="button" class="secondary small-btn" style="width:100%; justify-content:space-between;" (click)="toggleDarkMode()">
+              <span>{{darkMode() ? 'Modo Noche KDS' : 'Modo Claro Bistro'}}</span>
+              <span class="pill">{{darkMode() ? 'Oscuro' : 'Claro'}}</span>
+            </button>
+            <div class="sub" style="margin:0; font-size:11px; display:flex; align-items:center; gap:6px;">
+              <span class="dot" [class.off]="offlineBanner()"></span>
