@@ -441,3 +441,336 @@ export class AppComponent implements OnDestroy {
           this.pin = '';
           this.logged.set(true);
           this.drawerOpen.set(false);
+          this.offlineBanner.set(true);
+          this.busy.set(false);
+          this.restoreSessionState();
+          this.startLiveInfrastructure();
+          this.go(this.defaultSectionForRole(this.role));
+          this.success.set('Sin conexión · Modo Offline activo con datos guardados.');
+          return;
+        }
+        this.busy.set(false);
+        this.error.set(extractErrorMessage(e, 'No se pudo iniciar sesión. Verifica el código, PIN y Gateway.'));
+      }
+    });
+  }
+
+  private defaultSectionForRole(rol: string): Section {
+    switch (rol) {
+      case 'MOZO': return 'mesas';
+      case 'COCINERO': return 'cocina';
+      case 'CAJERO': return 'caja';
+      case 'ALMACENERO': return 'inventario';
+      default: return 'dashboard';
+    }
+  }
+
+  logout(): void {
+    this.stopLiveInfrastructure();
+    this.realtime.resetTracking();
+    localStorage.removeItem('np_token');
+    localStorage.removeItem('np_user');
+    this.pin = '';
+    this.drawerOpen.set(false);
+    this.logged.set(false);
+    this.user.set(null);
+    this.rows.set([]);
+    this.selectedMesa.set(null);
+    this.selectedPedido.set(null);
+    this.borrador.set(null);
+    this.comprobanteEmitido.set(null);
+    this.closePdfPreview();
+  }
+
+  // --- TIEMPO REAL + POLLING RESILIENTE AUTOMÁTICO + SINCRONIZACIÓN OFFLINE ---
+  private startLiveInfrastructure(): void {
+    this.realtime.unlockAudio();
+    const token = localStorage.getItem('np_token') || '';
+    if (!token) return;
+    this.realtime.connect(
+      this.api.baseUrl(),
+      token,
+      this.role,
+      () => {
+        this.offlineBanner.set(false);
+        if (this.colaSync().length > 0) void this.sincronizarPendientes(true);
+        this.recargarOperacionEnVivo(false);
+      },
+      live => {
+        if (live) this.offlineBanner.set(false);
+      }
+    );
+
+    if (!this.pollTimer) {
+      this.pollTimer = window.setInterval(() => {
+        if (!this.logged() || !navigator.onLine) return;
+        if (this.colaSync().length > 0) {
+          void this.sincronizarPendientes(true);
+        } else {
+          // Respaldo continuo cada 2.5s aun con WS activo: garantiza 100% actualizaciones y alertas automáticas sin presionar F5
+          this.recargarOperacionEnVivo(false);
+        }
+      }, 2500);
+    }
+  }
+
+  private stopLiveInfrastructure(): void {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = undefined;
+    }
+    this.realtime.disconnect();
+  }
+
+  recargarOperacionEnVivo(_soloActivo = false): void {
+    if (!this.logged()) return;
+    if (this.puedeCocina) this.fetchCocinaSilencioso();
+    if (this.puedeMesas) this.fetchSalonSilencioso();
+    if (this.puedeCaja) this.fetchCajaSilencioso();
+  }
+
+  private fetchCocinaSilencioso(): void {
+    if (this.inflightCocina) return;
+    this.inflightCocina = true;
+    this.api.get<any[]>('/api/v1/cocina/pedidos').subscribe({
+      next: r => {
+        this.inflightCocina = false;
+        this.offlineBanner.set(false);
+        const list = this.array(r).map(normalizePedido);
+        this.realtime.evaluarPedidosCocina(list, this.puedeCocina, () => this.go('cocina'));
+        this.applySnapshotWithQueue(
+          {
+            mesas: this.mesas(),
+            pedidosSalon: this.pedidosSalon(),
+            cocina: list,
+            pendientesCobro: this.pendientesCobro(),
+            productos: this.productos(),
+            productosTodos: this.productosTodos()
+          },
+          this.colaSync()
+        );
+        if (this.role === 'COCINERO' && this.section() === 'dashboard') {
+          const coc = this.cocinaPedidos();
+          const details = coc.reduce((n, x) => n + x.lineas.length, 0);
+          const delayed = coc.filter(x => /ROJO|CRITICO|AMARILLO|ALTO/i.test(String(x.nivelDemora || ''))).length;
+          this.stats.set({ type: 'kitchen', count: coc.length, details, delayed });
+        }
+        if (this.section() === 'cocina') this.rows.set(this.cocinaPedidos());
+        this.saveSnapshot();
+      },
+      error: e => {
+        this.inflightCocina = false;
+        if (esErrorConexion(e)) this.offlineBanner.set(true);
+      }
+    });
+  }
+
+  private fetchSalonSilencioso(): void {
+    if (this.inflightSalon) return;
+    this.inflightSalon = true;
+    this.api.get<any[]>('/api/v1/mesas').subscribe({
+      next: mRes => {
+        this.offlineBanner.set(false);
+        const mesasList: Mesa[] = this.array(mRes);
+        this.api.get<any[]>('/api/v1/pedidos/salon-activos').subscribe({
+          next: pRes => {
+            this.inflightSalon = false;
+            const salonList = this.array(pRes).map(normalizePedido);
+            this.realtime.evaluarPedidosSalon(salonList, this.puedeMesas, () => this.go('mesas'));
+            this.limpiarBorradoresObsoletos(salonList);
+            this.applySnapshotWithQueue(
+              {
+                mesas: mesasList,
+                pedidosSalon: salonList,
+                cocina: this.cocinaPedidos(),
+                pendientesCobro: this.pendientesCobro(),
+                productos: this.productos(),
+                productosTodos: this.productosTodos()
+              },
+              this.colaSync()
+            );
+            const curPed = this.selectedPedido();
+            if (curPed && curPed.idPedido > 0) {
+              const upd = salonList.find(p => p.idPedido === curPed.idPedido);
+              if (upd) this.selectedPedido.set(upd);
+            }
+            this.saveSnapshot();
+          },
+          error: () => { this.inflightSalon = false; }
+        });
+      },
+      error: e => {
+        this.inflightSalon = false;
+        if (esErrorConexion(e)) this.offlineBanner.set(true);
+      }
+    });
+  }
+
+  private fetchCajaSilencioso(): void {
+    if (this.inflightCaja) return;
+    this.inflightCaja = true;
+    this.api.get<any>('/api/v1/caja/turno-abierto').subscribe({
+      next: t => {
+        this.cashShift.set(t?.estado === 'ABIERTO' ? t : null);
+        this.saveSnapshot();
+      },
+      error: e => { if (e?.status === 404) this.cashShift.set(null); }
+    });
+    this.api.get<any[]>('/api/v1/pedidos/pendientes-cobro').subscribe({
+      next: r => {
+        this.inflightCaja = false;
+        const list = this.array(r).map(normalizePedido);
+        this.applySnapshotWithQueue(
+          {
+            mesas: this.mesas(),
+            pedidosSalon: this.pedidosSalon(),
+            cocina: this.cocinaPedidos(),
+            pendientesCobro: list,
+            productos: this.productos(),
+            productosTodos: this.productosTodos()
+          },
+          this.colaSync()
+        );
+        const sel = this.cajaPedido();
+        if (sel && sel.idPedido > 0) {
+          this.cajaPedido.set(list.find(x => x.idPedido === sel.idPedido) ?? null);
+        } else if (!sel && this.section() === 'caja' && list.length > 0) {
+          this.seleccionarPedidoCaja(list[0]);
+        }
+        if (this.role === 'CAJERO' && this.section() === 'dashboard') {
+          const pend = this.pendientesCobro();
+          this.stats.set({ type: 'cash', count: pend.length, total: pend.reduce((n, x) => n + x.importeTotal, 0) });
+        }
+        this.saveSnapshot();
+      },
+      error: () => { this.inflightCaja = false; }
+    });
+  }
+
+  // --- NAVEGACIÓN Y CARGA DE SECCIONES ---
+  go(s: Section): void {
+    this.realtime.unlockAudio();
+    const item = this.menuItems.find(x => x.id === s);
+    if (item && !item.roles.includes('*') && !item.roles.includes(this.role)) {
+      this.error.set('Tu rol no tiene acceso a este módulo.');
+      return;
+    }
+    if (item) {
+      this.openGroups = { ...this.openGroups, [item.group]: true };
+    }
+    this.drawerOpen.set(false);
+    this.section.set(s);
+    this.search = '';
+    this.clearAlerts();
+    this.loadSection();
+  }
+
+  call<T = any>(obs: any, onSuccess: (r: T) => void = (r: any) => this.rows.set(this.array(r)), msg = 'Operación completada.'): void {
+    this.busy.set(true);
+    obs.subscribe({
+      next: (r: T) => {
+        this.offlineBanner.set(false);
+        onSuccess(r);
+        this.busy.set(false);
+        if (msg) this.success.set(msg);
+      },
+      error: (e: any) => {
+        this.busy.set(false);
+        if (esErrorConexion(e)) this.offlineBanner.set(true);
+        this.error.set(extractErrorMessage(e, 'Error en la solicitud. Revisa permisos y datos.'));
+      }
+    });
+  }
+
+  loadSection(): void {
+    const s = this.section();
+    switch (s) {
+      case 'dashboard': this.loadDashboard(); break;
+      case 'mesas': this.loadSalonYMesas(); break;
+      case 'comanda': this.loadComandaCatalogo(); break;
+      case 'grupos': this.loadSalonYMesas(false); break;
+      case 'menu':
+        if (this.isAdmin) {
+          this.api.get<any[]>('/api/v1/menu/administracion/categorias', { area: this.area, incluirInactivas: false }).subscribe({
+            next: c => this.categoriasAdmin.set(this.array(c)),
+            error: () => {}
+          });
+          this.api.get<any[]>('/api/v1/menu/administracion/estaciones').subscribe({
+            next: es => this.estacionesLista.set(this.array(es)),
+            error: () => {}
+          });
+          this.loadProductosTodosSilencioso();
+        }
+        this.call(
+          this.api.get(this.isAdmin ? '/api/v1/menu/administracion/productos' : '/api/v1/menu/productos', this.isAdmin ? { area: this.area, incluirInactivos: true } : { area: this.area }),
+          r => {
+            const list = this.array(r).map(normalizeProducto);
+            this.rows.set(list);
+          },
+          ''
+        );
+        break;
+      case 'categorias':
+        this.call(this.api.get('/api/v1/menu/administracion/categorias', { area: this.area, incluirInactivas: true }), r => this.rows.set(this.array(r)), '');
+        break;
+      case 'estaciones':
+        this.call(this.api.get('/api/v1/menu/administracion/estaciones'), r => this.rows.set(this.array(r)), '');
+        break;
+      case 'cocina': this.loadCocinaKds(); break;
+      case 'caja': this.loadCash(); break;
+      case 'comprobantes': this.loadCash(false); break;
+      case 'inventario': this.loadInventario(); break;
+      case 'compras':
+        this.loadInsumosSilencioso();
+        this.call(this.api.get('/api/v1/inventario/compras'), r => this.rows.set(this.array(r)), '');
+        break;
+      case 'mermas':
+        this.loadInsumosSilencioso();
+        this.call(this.api.get('/api/v1/inventario/movimientos'), r => this.rows.set(this.array(r)), '');
+        break;
+      case 'recetas':
+        this.loadInsumosSilencioso();
+        this.loadProductosTodosSilencioso();
+        break;
+      case 'usuarios':
+        this.call(this.api.get('/api/v1/administracion/usuarios'), r => {
+          const u = this.array(r);
+          this.usuariosLista.set(u);
+          this.rows.set(u);
+        }, '');
+        break;
+      case 'reportes': this.loadReports(); break;
+      case 'auditoria':
+        this.api.get('/api/v1/administracion/usuarios').subscribe({ next: u => this.usuariosLista.set(this.array(u)), error: () => {} });
+        this.loadAudit();
+        break;
+      case 'perfil': break;
+    }
+  }
+
+  private loadDashboard(): void {
+    this.busy.set(true);
+    const role = this.role;
+    const path =
+      role === 'COCINERO' ? '/api/v1/cocina/pedidos'
+        : role === 'CAJERO' ? '/api/v1/pedidos/pendientes-cobro'
+          : role === 'ALMACENERO' ? '/api/v1/inventario/alertas'
+            : '/api/v1/mesas';
+    this.api.get(path).subscribe({
+      next: r => {
+        const data = this.array(r);
+        this.rows.set(data);
+        if (role === 'COCINERO') {
+          const list = data.map(normalizePedido);
+          this.realtime.evaluarPedidosCocina(list, this.puedeCocina, () => this.go('cocina'));
+          this.cocinaPedidos.set(list);
+          const details = list.reduce((n, x) => n + x.lineas.length, 0);
+          const delayed = list.filter(x => /ROJO|CRITICO|AMARILLO|ALTO/i.test(String(x.nivelDemora || ''))).length;
+          this.stats.set({ type: 'kitchen', count: list.length, details, delayed });
+        } else if (role === 'CAJERO') {
+          const list = data.map(normalizePedido);
+          this.pendientesCobro.set(list);
+          const total = list.reduce((n, x) => n + x.importeTotal, 0);
+          this.stats.set({ type: 'cash', count: list.length, total });
+        } else if (role === 'ALMACENERO') {
+          const ins = data.map(normalizeInsumo);
