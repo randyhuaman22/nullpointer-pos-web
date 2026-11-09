@@ -324,3 +324,92 @@ input:focus, select:focus, textarea:focus {
   place-items: center;
   font-weight: 700;
   font-size: 12.5px;
+  flex-shrink: 0;
+  border: 1px solid var(--wine-border);
+}
+.top-avatar { cursor: pointer; }
+
+/* --- DRAWER PULIDO ESTILO VERCEL / SHADCN --- */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 10, 14, 0.55);
+  backdrop-filter: blur(2px);
+  z-index: 40;
+  display: flex;
+}
+
+.drawer-panel {
+  width: min(312px, 88vw);
+  height: 100vh;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-lg);
+  animation: drawerSlideIn 0.16s ease-out;
+}
+
+@keyframes drawerSlideIn {
+  from { transform: translateX(-20px); opacity: 0.6; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.drawer-header {
+  padding: 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drawer-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.drawer-brand-title { display: flex; align-items: center; gap: 10px; }
+.drawer-brand-title b { font-size: 15px; font-weight: 700; display: block; color: var(--ink); letter-spacing: -0.01em; }
+.drawer-brand-title small { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; color: var(--wine); display: block; }
+
+.drawer-close-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+.drawer-close-btn:hover { color: var(--ink); border-color: var(--wine-border); }
+
+.drawer-user-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 11px;
+}
+.drawer-user-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--wine-soft);
+  border: 1px solid var(--wine-border);
+  color: var(--wine);
+  font-weight: 700;
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.drawer-user-meta { min-width: 0; flex: 1; }
+.drawer-user-meta b { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drawer-user-meta small { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+
+.drawer-scroll { flex: 1; overflow-y: auto; padding: 10px 12px; scrollbar-width: thin; }
+
+.drawer-group { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.drawer-group:last-child { border-bottom: 0; margin-bottom: 0; }
+.drawer-group-btn {
+  width: 100%;
+  display: flex;

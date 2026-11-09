@@ -774,3 +774,336 @@ export class AppComponent implements OnDestroy {
           this.stats.set({ type: 'cash', count: list.length, total });
         } else if (role === 'ALMACENERO') {
           const ins = data.map(normalizeInsumo);
+          this.alertasStock.set(ins);
+          this.stats.set({ type: 'inventory', count: ins.length });
+        } else {
+          this.mesas.set(data);
+          this.fetchSalonSilencioso();
+          this.stats.set({
+            type: 'tables',
+            tables: data.length,
+            occupied: data.filter((x: any) => /OCUP|EN_USO/i.test(String(x.estado || ''))).length,
+            free: data.filter((x: any) => /LIBRE/i.test(String(x.estado || ''))).length
+          });
+        }
+        this.busy.set(false);
+      },
+      error: e => {
+        this.busy.set(false);
+        if (esErrorConexion(e)) this.offlineBanner.set(true);
+        else this.error.set(extractErrorMessage(e, 'No se pudo cargar el resumen.'));
+      }
+    });
+  }
+
+  loadSalonYMesas(cargarPedidos = true): void {
+    this.busy.set(true);
+    const mesasPath = this.isAdmin && this.mesasTab === 'admin' ? '/api/v1/mesas/administracion' : '/api/v1/mesas';
+    const mesasQuery = this.isAdmin && this.mesasTab === 'admin' ? { incluirInactivas: true } : {};
+    this.api.get<any[]>(mesasPath, mesasQuery).subscribe({
+      next: mRes => {
+        const mesasList: Mesa[] = this.array(mRes);
+        this.rows.set(mesasList);
+        if (!cargarPedidos || !this.puedeMesas) {
+          this.mesas.set(mesasList);
+          this.busy.set(false);
+          return;
+        }
+        this.api.get<any[]>('/api/v1/pedidos/salon-activos').subscribe({
+          next: pRes => {
+            const salonList = this.array(pRes).map(normalizePedido);
+            this.realtime.evaluarPedidosSalon(salonList, this.puedeMesas, () => this.go('mesas'));
+            this.limpiarBorradoresObsoletos(salonList);
+            this.applySnapshotWithQueue(
+              {
+                mesas: mesasList,
+                pedidosSalon: salonList,
+                cocina: this.cocinaPedidos(),
+                pendientesCobro: this.pendientesCobro(),
+                productos: this.productos(),
+                productosTodos: this.productosTodos()
+              },
+              this.colaSync()
+            );
+            this.busy.set(false);
+            this.saveSnapshot();
+          },
+          error: () => {
+            this.mesas.set(mesasList);
+            this.busy.set(false);
+          }
+        });
+      },
+      error: e => {
+        this.busy.set(false);
+        if (esErrorConexion(e)) this.offlineBanner.set(true);
+        else this.error.set(extractErrorMessage(e, 'No se pudieron cargar las mesas.'));
+      }
+    });
+  }
+
+  private loadComandaCatalogo(): void {
+    this.loadSalonYMesas(true);
+    this.api.get<any[]>('/api/v1/menu/categorias').subscribe({
+      next: cats => this.categorias.set(this.array(cats)),
+      error: () => {}
+    });
+    this.api.get<any[]>('/api/v1/menu/productos', { soloDisponibles: true }).subscribe({
+      next: prods => {
+        const norm = this.array(prods).map(normalizeProducto);
+        this.productos.set(norm);
+        this.saveSnapshot();
+      },
+      error: () => {}
+    });
+  }
+
+  private loadCocinaKds(silencioso = false): void {
+    if (!silencioso) this.busy.set(true);
+    this.api.get<any[]>('/api/v1/cocina/pedidos').subscribe({
+      next: r => {
+        const list = this.array(r).map(normalizePedido);
+        this.realtime.evaluarPedidosCocina(list, this.puedeCocina, () => this.go('cocina'));
+        this.applySnapshotWithQueue(
+          {
+            mesas: this.mesas(),
+            pedidosSalon: this.pedidosSalon(),
+            cocina: list,
+            pendientesCobro: this.pendientesCobro(),
+            productos: this.productos(),
+            productosTodos: this.productosTodos()
+          },
+          this.colaSync()
+        );
+        this.rows.set(this.cocinaPedidos());
+        if (!silencioso) this.busy.set(false);
+        this.saveSnapshot();
+      },
+      error: e => {
+        if (!silencioso) this.busy.set(false);
+        if (esErrorConexion(e)) this.offlineBanner.set(true);
+        else if (!silencioso) this.error.set(extractErrorMessage(e, 'No se pudo consultar cocina.'));
+      }
+    });
+    if (!silencioso) this.loadProductosTodosSilencioso();
+  }
+
+  private loadProductosTodosSilencioso(): void {
+    this.api.get<any[]>('/api/v1/menu/productos', { soloDisponibles: false }).subscribe({
+      next: r => {
+        const norm = this.array(r).map(normalizeProducto);
+        this.productosTodos.set(norm);
+        if (this.recipeProductId === 0 && norm.length > 0) this.recipeProductId = norm[0].idProducto;
+        if (this.optionsProductId === 0 && norm.length > 0) this.optionsProductId = norm[0].idProducto;
+        this.saveSnapshot();
+      },
+      error: () => {}
+    });
+  }
+
+  private loadCash(conSuccess = false): void {
+    this.api.get<any>('/api/v1/caja/turno-abierto').subscribe({
+      next: r => {
+        this.cashShift.set(r?.estado === 'ABIERTO' ? r : null);
+        this.saveSnapshot();
+      },
+      error: e => {
+        if (e?.status === 404) this.cashShift.set(null);
+        else if (!esErrorConexion(e)) this.error.set(extractErrorMessage(e, 'No se pudo consultar el turno.'));
+      }
+    });
+    this.call(
+      this.api.get<any[]>('/api/v1/pedidos/pendientes-cobro'),
+      r => {
+        const list = this.array(r).map(normalizePedido);
+        this.applySnapshotWithQueue(
+          {
+            mesas: this.mesas(),
+            pedidosSalon: this.pedidosSalon(),
+            cocina: this.cocinaPedidos(),
+            pendientesCobro: list,
+            productos: this.productos(),
+            productosTodos: this.productosTodos()
+          },
+          this.colaSync()
+        );
+        const curCaja = this.cajaPedido();
+        if (curCaja && list.some(x => x.idPedido === curCaja.idPedido)) {
+          this.cajaPedido.set(list.find(x => x.idPedido === curCaja.idPedido) || null);
+        } else if (!curCaja && list.length > 0) {
+          this.seleccionarPedidoCaja(list[0]);
+        }
+        this.rows.set(this.pendientesCobro());
+        this.saveSnapshot();
+      },
+      conSuccess ? 'Pedidos pendientes de cobro actualizados' : ''
+    );
+  }
+
+  loadInventario(): void {
+    this.api.get<any[]>('/api/v1/inventario/alertas').subscribe({
+      next: a => this.alertasStock.set(this.array(a).map(normalizeInsumo)),
+      error: () => {}
+    });
+    this.call(
+      this.api.get<any[]>('/api/v1/inventario/insumos'),
+      r => {
+        const list = this.array(r).map(normalizeInsumo);
+        this.insumos.set(list);
+        this.rows.set(list);
+      },
+      ''
+    );
+  }
+
+  private loadInsumosSilencioso(): void {
+    this.api.get<any[]>('/api/v1/inventario/insumos').subscribe({
+      next: r => {
+        const list = this.array(r).map(normalizeInsumo);
+        this.insumos.set(list);
+        if (list.length > 0) {
+          if (!this.compraAddInsumoId) {
+            this.compraAddInsumoId = list[0].idInsumo;
+            this.compraAddCosto = list[0].costoUnitario || 0;
+          }
+          if (!this.mermaInsumoId) this.mermaInsumoId = list[0].idInsumo;
+          if (!this.recipeAddInsumoId) this.recipeAddInsumoId = list[0].idInsumo;
+        }
+      },
+      error: () => {}
+    });
+  }
+
+  // --- SALÓN & COMANDA POS INTERACTIVO ---
+  get salonAreas(): string[] {
+    const uniq = Array.from(new Set(this.mesas().map(m => m.nombreArea).filter(Boolean)));
+    return ['Todo el Salón', ...uniq];
+  }
+
+  get mesasFiltradas(): Mesa[] {
+    return this.mesas().filter(m => {
+      const areaOk = this.salonArea === 'Todo el Salón' || m.nombreArea === this.salonArea;
+      const ped = this.pedidoEnMesa(m);
+      const st = this.estadoVisualMesa(m, ped);
+      const estadoOk =
+        this.salonEstado === 'Todas' ||
+        (this.salonEstado === 'Libres' && st === 'LIBRE') ||
+        (this.salonEstado === 'Listas' && (st === 'LISTO' || st === 'LISTO (SYNC)')) ||
+        (this.salonEstado === 'Ocupadas' && st !== 'LIBRE');
+      return areaOk && estadoOk;
+    });
+  }
+
+  get salonLibresCount(): number { return this.mesas().filter(m => m.estado === 'LIBRE').length; }
+  get salonOcupadasCount(): number { return this.mesas().filter(m => m.estado !== 'LIBRE').length; }
+  get salonListasCount(): number {
+    return this.mesas().filter(m => {
+      const ped = this.pedidoEnMesa(m);
+      return ped?.estado === 'LISTO' || ped?.estado === 'LISTO_POR_SINCRONIZAR';
+    }).length;
+  }
+
+  pedidoEnMesa(m: Mesa): Pedido | undefined {
+    return this.pedidosSalon().find(p => p.idMesa === m.idMesa) || this.cocinaPedidos().find(p => p.idMesa === m.idMesa);
+  }
+
+  estadoVisualMesa(m: Mesa, ped?: Pedido): string {
+    if (ped?.estado === 'PEDIDO_POR_SINCRONIZAR') return 'PEDIDO (SYNC)';
+    if (ped?.estado === 'LISTO_POR_SINCRONIZAR') return 'LISTO (SYNC)';
+    if (ped?.estado === 'LISTO') return 'LISTO';
+    if (m.estado !== 'LIBRE' || ped) return 'OCUPADA';
+    const b = this.borradores().find(x => x.idMesa === m.idMesa);
+    if (b && b.lineas.length > 0) return 'BORRADOR';
+    return 'LIBRE';
+  }
+
+  montoVisualMesa(m: Mesa, ped?: Pedido): number {
+    if (ped) return ped.importeCentimos;
+    const b = this.borradores().find(x => x.idMesa === m.idMesa);
+    return b ? b.lineas.reduce((acc, l) => acc + l.precioCentimos * l.cantidad, 0) : 0;
+  }
+
+  openMesa(m: Mesa): void {
+    this.clearAlerts();
+    const ped = this.pedidosSalon().find(p => p.idMesa === m.idMesa);
+    const miCod = String(this.user()?.codigoTrabajador || '');
+    const borradorLocal = this.borradores().find(b => b.idMesa === m.idMesa);
+
+    if (ped) {
+      const esOffline = ped.idPedido < 0 || ped.estado === 'PEDIDO_POR_SINCRONIZAR';
+      const propio = this.isAdmin || ped.codigoMozo.toUpperCase() === miCod.toUpperCase();
+      this.modoSoloLecturaAviso.set(
+        esOffline
+          ? 'Pedido tomado sin conexión · Estado: PEDIDO (POR SINCRONIZAR). Se enviará al volver la red.'
+          : !propio
+            ? `Mesa atendida por ${ped.codigoMozo} (${ped.estado.replace(/_/g, ' ')}). Vista de solo lectura.`
+            : ''
+      );
+      this.selectedMesa.set(m);
+      this.selectedPedido.set(ped);
+      this.borrador.set({
+        idMesa: m.idMesa,
+        lineas: ped.lineas.filter(l => l.estado !== 'ANULADO'),
+        observaciones: ped.observaciones || '',
+        idPedido: ped.idPedido,
+        creacionIncierta: false
+      });
+      this.comandaTab = 'ticket';
+      this.section.set('comanda');
+      this.loadComandaCatalogo();
+      if (propio && !esOffline && this.offline.online()) {
+        this.recuperarPedidoPorId(String(ped.idPedido), true);
+      }
+      return;
+    }
+
+    this.selectedMesa.set(m);
+    this.selectedPedido.set(null);
+    this.modoSoloLecturaAviso.set('');
+    this.borrador.set(borradorLocal && !(m.estado === 'LIBRE' && borradorLocal.idPedido != null) ? borradorLocal : { idMesa: m.idMesa, lineas: [], observaciones: '' });
+    this.comandaTab = 'menu';
+    this.section.set('comanda');
+    this.loadComandaCatalogo();
+    if (borradorLocal?.idPedido) {
+      this.recuperarPedidoPorId(String(borradorLocal.idPedido), true);
+    }
+  }
+
+  recuperarPedidoPorId(rawId: string, silencioso = false): void {
+    const id = Number(String(rawId || '').trim());
+    if (!id || id <= 0) {
+      if (!silencioso) this.error.set('Ingresa un ID de pedido válido.');
+      return;
+    }
+    this.api.get<any>(`/api/v1/pedidos/${id}`).subscribe({
+      next: res => {
+        const p = normalizePedido(res);
+        if (['PAGADO', 'ANULADO'].includes(p.estado)) {
+          this.liberarMesaLocal(p.idPedido, p.idMesa);
+          this.success.set(`El pedido ${p.codigoPedido} figura como ${p.estado.toLowerCase()}. Mesa liberada.`);
+          this.loadSalonYMesas();
+          return;
+        }
+        const previo = this.borrador();
+        const miCod = String(this.user()?.codigoTrabajador || '');
+        const propio = this.isAdmin || p.codigoMozo.toUpperCase() === miCod.toUpperCase();
+        this.selectedPedido.set(p);
+        this.selectedMesa.set(this.mesas().find(m => m.idMesa === p.idMesa) || this.selectedMesa());
+        this.modoSoloLecturaAviso.set(propio ? '' : `Mesa atendida por ${p.codigoMozo} (${p.estado}). Vista de solo lectura.`);
+        const conservar = !!previo && previo.idPedido === p.idPedido && !previo.creacionIncierta && p.estado === 'BORRADOR';
+        this.persistirBorrador({
+          idMesa: p.idMesa,
+          lineas: conservar ? previo.lineas : p.lineas,
+          observaciones: conservar ? previo.observaciones : (p.observaciones || ''),
+          idPedido: p.idPedido
+        });
+        if (!silencioso) this.success.set(`Comanda ${p.codigoPedido} cargada.`);
+      },
+      error: e => { if (!silencioso) this.error.set(extractErrorMessage(e, 'No se pudo cargar el pedido.')); }
+    });
+  }
+
+  get categoriasMenu(): string[] {
+    const nombres = this.categorias().map(c => c.nombre).filter(Boolean);
+    return ['Todo', ...(nombres.length > 0 ? nombres : Array.from(new Set(this.productos().map(p => p.categoria))))];
+  }

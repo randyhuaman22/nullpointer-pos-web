@@ -424,3 +424,191 @@
                   <tr><td><b>{{a.nombre}}</b></td><td>{{a.stockActual}} {{a.unidad}}</td><td>{{a.stockMinimo}} {{a.unidad}}</td></tr>
                 } @empty { <tr><td colspan="3" class="empty">No hay alertas críticas de stock.</td></tr> }
               </tbody></table></div>
+            </div>
+          }
+        }
+
+        <!-- 2. SALÓN INTERACTIVO & MESAS -->
+        @else if (section() === 'mesas') {
+          @if (isAdmin) {
+            <div class="pill-bar">
+              <button type="button" class="chip-btn" [class.active]="mesasTab === 'salon'" (click)="mesasTab = 'salon'; loadSalonYMesas()">Salón Interactivo (POS)</button>
+              <button type="button" class="chip-btn" [class.active]="mesasTab === 'admin'" (click)="mesasTab = 'admin'; loadSalonYMesas(false)">Administración de Mesas</button>
+            </div>
+          }
+
+          @if (mesasTab === 'salon' || !isAdmin) {
+            <div class="metric-grid">
+              <div class="metric"><small>Libres</small><strong>{{salonLibresCount}}</strong></div>
+              <div class="metric"><small>Ocupadas</small><strong>{{salonOcupadasCount}}</strong></div>
+              <div class="metric"><small>Listas en cocina</small><strong>{{salonListasCount}}</strong></div>
+              <div class="metric"><small>Total Salón</small><strong>{{mesas().length}}</strong></div>
+            </div>
+
+            <div class="pill-bar">
+              @for (a of salonAreas; track a) {
+                <button type="button" class="chip-btn" [class.active]="salonArea === a" (click)="salonArea = a">{{a}}</button>
+              }
+            </div>
+            <div class="pill-bar">
+              @for (est of ['Todas', 'Libres', 'Ocupadas', 'Listas']; track est) {
+                <button type="button" class="chip-btn soft" [class.active]="salonEstado === est" (click)="salonEstado = est">{{est}}</button>
+              }
+            </div>
+
+            <div class="mesas-grid">
+              @for (m of mesasFiltradas; track m.idMesa) {
+                @let ped = pedidoEnMesa(m);
+                @let est = estadoVisualMesa(m, ped);
+                <div class="mesa-card" [class.listo]="est === 'LISTO' || est === 'LISTO (SYNC)'" [class.ocupada]="est === 'OCUPADA'" [class.sync]="est === 'PEDIDO (SYNC)' || est === 'BORRADOR'" (click)="openMesa(m)">
+                  <div class="mesa-bar"></div>
+                  <div class="mesa-body">
+                    <div class="mesa-top">
+                      <div>
+                        <div class="mesa-code">{{m.codigoMesa}}</div>
+                        <div class="mesa-area">{{m.nombreArea}}</div>
+                      </div>
+                      <span class="pill" [class.good]="est === 'LIBRE'" [class.info]="est === 'LISTO' || est === 'LISTO (SYNC)'" [class.bad]="est === 'OCUPADA'" [class.warning]="est === 'PEDIDO (SYNC)' || est === 'BORRADOR'">{{est}}</span>
+                    </div>
+                    <div class="mesa-meta">
+                      <span>{{m.capacidad}} pers. · {{ped?.codigoMozo || 'Disponible'}}</span>
+                    </div>
+                    <div class="mesa-meta" style="align-items:center;">
+                      <span class="mesa-amount">{{formatCentimos(montoVisualMesa(m, ped))}}</span>
+                      <span style="color:var(--wine); font-weight:600; font-size:12px;">{{ped ? 'Ver comanda →' : 'Tomar pedido →'}}</span>
+                    </div>
+                  </div>
+                </div>
+              } @empty {
+                <div class="panel empty" style="grid-column: 1 / -1;">No hay mesas con ese filtro.</div>
+              }
+            </div>
+          } @else {
+            <div class="panel">
+              <div class="panel-head">
+                <div><h3>Administración de mesas</h3><p>Alta, edición, baja lógica, restauración y mantenimiento.</p></div>
+                <div class="searchbox">
+                  <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input [(ngModel)]="search" placeholder="Buscar mesa…">
+                </div>
+              </div>
+              <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>ÁREA</th><th>CAPACIDAD</th><th>ESTADO</th><th>ACTIVA</th><th>ACCIONES</th></tr></thead><tbody>
+                @for (r of filtered; track $index) {
+                  <tr>
+                    <td><b>{{value(r,'codigoMesa','codigo')}}</b></td>
+                    <td>{{value(r,'nombreArea','area')}}</td>
+                    <td>{{value(r,'capacidad')}}</td>
+                    <td><span class="pill">{{value(r,'estado')}}</span></td>
+                    <td>{{r.activo === false ? 'No' : 'Sí'}}</td>
+                    <td>
+                      <div class="row-actions">
+                        <button type="button" class="icon-btn" (click)="openEdit(r)" title="Editar">Editar</button>
+                        <button type="button" class="icon-btn" (click)="toggleActive(r)" title="Desactivar/restaurar">Estado</button>
+                        <button type="button" class="icon-btn" (click)="tableMaintenance(r, 'fuera-servicio')" title="Fuera de servicio">Pausar</button>
+                        <button type="button" class="icon-btn" (click)="tableMaintenance(r, 'habilitar')" title="Habilitar">Habilitar</button>
+                      </div>
+                    </td>
+                  </tr>
+                } @empty { <tr><td colspan="6" class="empty">No hay mesas encontradas.</td></tr> }
+              </tbody></table></div>
+            </div>
+          }
+        }
+
+        <!-- 3. COMANDA POS INTERACTIVA -->
+        @else if (section() === 'comanda') {
+          @if (!borrador()) {
+            <div class="panel">
+              <h3>Selecciona una mesa primero</h3>
+              <p class="sub">Ve al Salón Interactivo para elegir una mesa libre u ocupada y tomar su comanda.</p>
+              <button type="button" class="primary" (click)="go('mesas')">Ir al Salón →</button>
+            </div>
+          } @else {
+            <div class="panel" style="padding: 14px 18px;">
+              <div class="panel-head" style="margin-bottom: 8px;">
+                <div>
+                  <h3 style="font-size: 17px;">Mesa {{selectedMesa()?.codigoMesa || borrador()?.idMesa}} · {{selectedPedido() ? selectedPedido()?.codigoPedido + ' (' + selectedPedido()?.estado + ')' : 'Borrador en edición'}}</h3>
+                  <p>{{lineasComandaVisibles.length}} línea(s) · {{formatCentimos(totalComandaCentimos)}}</p>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="secondary small-btn" (click)="go('mesas')">← Cambiar Mesa</button>
+                  @if (!selectedPedido() && !modoSoloLecturaAviso()) {
+                    <div class="inline-form">
+                      <input type="number" [(ngModel)]="recuperarPedidoId" placeholder="ID pedido" style="width: 110px; padding: 7px 10px;">
+                      <button type="button" class="secondary small-btn" (click)="recuperarPedidoPorId(recuperarPedidoId); recuperarPedidoId = ''">Recuperar</button>
+                    </div>
+                  }
+                </div>
+              </div>
+              @if (borrador()?.creacionIncierta) {
+                <div class="alert error">No se pudo confirmar la creación del pedido. Recupera por ID antes de continuar.</div>
+              }
+              @if (modoSoloLecturaAviso()) {
+                <div class="info-strip warning-strip" style="margin: 6px 0 0;"><b>Aviso:</b><span> {{modoSoloLecturaAviso()}}</span></div>
+              }
+            </div>
+
+            <div class="pos-split">
+              <div class="panel">
+                <div class="panel-head">
+                  <div><h3>Catálogo del Menú ({{productos().length}})</h3><p>Haz clic para agregar o ajustar cantidades</p></div>
+                  <div class="searchbox">
+                    <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input [(ngModel)]="comandaSearch" placeholder="Buscar plato, bebida…">
+                  </div>
+                </div>
+                <div class="pill-bar">
+                  @for (cat of categoriasMenu; track cat) {
+                    <button type="button" class="chip-btn" [class.active]="comandaCat === cat" (click)="comandaCat = cat">{{cat}}</button>
+                  }
+                </div>
+                <div class="catalog-grid">
+                  @for (p of productosMenuFiltrados; track p.idProducto) {
+                    @let qty = cantidadEnBorrador(p.idProducto);
+                    <div class="dish-card" [class.in-cart]="qty > 0">
+                      <div class="dish-head">
+                        <div class="dish-emoji">{{emojiPorCategoria(p.categoria)}}</div>
+                        <div style="flex:1; min-width:0;">
+                          <div style="display:flex; justify-content:space-between; gap:4px; align-items:flex-start;">
+                            <b style="font-size:13px;">{{p.nombre}}</b>
+                            @if (p.destacado || p.idProducto % 2 === 0) {
+                              <span class="pill warning">TOP</span>
+                            }
+                          </div>
+                          <div class="cell-sub">{{p.descripcion || p.categoria}}</div>
+                        </div>
+                      </div>
+                      <div class="dish-foot">
+                        <span class="dish-price">{{formatCentimos(p.precioCentimos)}}</span>
+                        @if (qty === 0) {
+                          <button type="button" class="primary small-btn" [disabled]="busy() || !editableComanda" (click)="agregarProducto(p)">+ Agregar</button>
+                        } @else {
+                          <div class="stepper">
+                            <button type="button" [disabled]="busy() || !editableComanda" (click)="restarProductoCatalogo(p.idProducto)">-</button>
+                            <b>{{qty}}</b>
+                            <button type="button" [disabled]="busy() || !editableComanda" (click)="agregarProducto(p)">+</button>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  } @empty {
+                    <div class="empty" style="grid-column: 1 / -1;">No hay platos disponibles con ese filtro.</div>
+                  }
+                </div>
+              </div>
+
+              <div class="panel" style="position: sticky; top: 76px;">
+                <div class="panel-head">
+                  <div><h3>Resumen de Comanda</h3><p>{{selectedPedido() ? 'Mozo: ' + selectedPedido()?.codigoMozo : 'En preparación de pedido'}}</p></div>
+                  @if (selectedPedido(); as sp) {
+                    <span class="pill" [class.info]="sp.estado === 'LISTO'" [class.warning]="sp.estado === 'PEDIDO_POR_SINCRONIZAR' || sp.estado === 'LISTO_POR_SINCRONIZAR'" [class.good]="sp.estado === 'ENVIADO_COCINA' || sp.estado === 'EN_PREPARACION'">
+                      {{sp.estado.replace('_', ' ')}}
+                    </span>
+                  }
+                </div>
+
+                @if (lineasComandaVisibles.length === 0) {
+                  <div class="empty">La comanda está vacía. Agrega platos desde el catálogo.</div>
+                } @else {
+                  @for (l of lineasComandaVisibles; track $index) {
+                    <div class="ticket-line">
