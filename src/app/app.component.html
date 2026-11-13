@@ -749,3 +749,105 @@
         }
 
         <!-- 5. COCINA KDS PRODUCCIÓN -->
+        @else if (section() === 'cocina') {
+          <div class="panel" style="padding: 16px 18px;">
+            <div class="panel-head" style="margin-bottom: 10px;">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="pill good">Monitor Automático KDS (WebSocket + Sondeo 2.5s)</span>
+                <span class="sub" style="margin:0;">{{cocinaPedidos().length}} comanda(s) activas</span>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="secondary small-btn" (click)="agotadosModal.set(true)">Agotados / Menú</button>
+              </div>
+            </div>
+            <div class="filters" style="margin-bottom: 10px;">
+              <div class="searchbox" style="flex:1;">
+                <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input [(ngModel)]="kdsSearch" placeholder="Filtrar por mesa, código o plato..." style="width:100%;">
+              </div>
+            </div>
+            <div class="pill-bar" style="margin-bottom: 0;">
+              @for (f of ['Todos', 'Enviados', 'En preparación', 'Listos']; track f) {
+                <button type="button" class="chip-btn" [class.active]="kdsFilter === f" (click)="kdsFilter = f">{{f}}</button>
+              }
+            </div>
+          </div>
+
+          <div class="kds-grid">
+            @for (p of kdsPedidosFiltrados; track p.idPedido) {
+              @let sem = semaforoKds(p);
+              @let listos = listosDePedido(p);
+              @let pedidoYaListo = p.estado === 'LISTO';
+              @let pct = p.lineas.length > 0 ? (listos * 100 / p.lineas.length) : 0;
+              <article class="kds-card" [class.listo-card]="pedidoYaListo" [class.verde]="!pedidoYaListo && sem === 'verde'" [class.amarillo]="!pedidoYaListo && sem === 'amarillo'" [class.rojo]="!pedidoYaListo && sem === 'rojo'">
+                <div class="kds-head">
+                  <div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <b style="font-size: 16px;">MESA {{p.codigoMesa}}</b>
+                      <span class="pill" [class.info]="pedidoYaListo" [class.good]="!pedidoYaListo && sem === 'verde'" [class.warning]="!pedidoYaListo && sem === 'amarillo'" [class.bad]="!pedidoYaListo && sem === 'rojo'">
+                        {{pedidoYaListo ? 'LISTO · ESPERANDO CAJA' : sem === 'rojo' ? 'URGENTE' : sem === 'amarillo' ? 'ATENCIÓN' : 'A TIEMPO'}}
+                      </span>
+                    </div>
+                    <div class="sub" style="margin:3px 0 0;">{{p.codigoPedido}} · Mozo: {{p.codigoMozo || '—'}} · {{listos}}/{{p.lineas.length}} listos</div>
+                  </div>
+                  <span class="pill tnum">{{minutosEspera(p)}} min</span>
+                </div>
+                <div class="kds-body">
+                  <div class="progress-track">
+                    <div class="progress-fill" [class.azul]="pedidoYaListo" [class.amarillo]="!pedidoYaListo && sem === 'amarillo'" [class.rojo]="!pedidoYaListo && sem === 'rojo'" [style.width.%]="pct"></div>
+                  </div>
+                  @for (l of p.lineas; track l.idDetalle || $index) {
+                    @let syncListo = l.estado === 'LISTO_POR_SINCRONIZAR';
+                    @let yaListo = l.estado === 'LISTO' || l.estado === 'ENTREGADO' || syncListo;
+                    <div class="kds-line" [class.done]="yaListo">
+                      <div style="flex:1;">
+                        <div><b>{{l.cantidad}}x</b> <span class="dish-name">{{l.nombre}}</span></div>
+                        @if (l.observaciones) { <div style="font-size:11px; color:var(--gold); font-weight:600;">Nota: {{l.observaciones}}</div> }
+                      </div>
+                      <button
+                        type="button"
+                        class="small-btn"
+                        [class.primary]="!yaListo"
+                        [class.secondary]="yaListo"
+                        [disabled]="yaListo || !l.idDetalle || isKdsBusy(l.idDetalle)"
+                        (click)="markPlatoReady(l, p)">
+                        {{isKdsBusy(l.idDetalle) ? 'Guardando…' : syncListo ? 'Listo (Sync)' : yaListo ? 'Listo' : 'Marcar listo'}}
+                      </button>
+                    </div>
+                  }
+                  @if (p.idPedido > 0 && !pedidoYaListo) {
+                    <button type="button" class="green-btn" style="width:100%;" [disabled]="isKdsBusy(p.idPedido)" (click)="markPedidoReady(p)">
+                      {{isKdsBusy(p.idPedido) ? 'Finalizando…' : 'Marcar todo el pedido listo'}}
+                    </button>
+                  }
+                  @if (p.observaciones) {
+                    <div class="pill warning" style="padding: 7px 10px;">Comanda: {{p.observaciones}}</div>
+                  }
+                </div>
+              </article>
+            } @empty {
+              <div class="panel empty" style="grid-column: 1 / -1;">No hay comandas pendientes en cocina.</div>
+            }
+          </div>
+        }
+
+        <!-- 6. CAJA Y FACTURACIÓN ELECTRÓNICA -->
+        @else if (section() === 'caja') {
+          @for (sol of pendientesEmision(); track sol.idPago) {
+            <div class="banner-live sync">
+              <div class="banner-icon">
+                <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2z"/></svg>
+              </div>
+              <div style="flex:1;">
+                <b>Comprobante pendiente · Pedido #{{sol.idPedido}}</b>
+                <div class="sub" style="margin:0;">Pago #{{sol.idPago}} confirmado.</div>
+              </div>
+              <button type="button" class="primary small-btn" (click)="recuperarComprobantePendiente(sol)" [disabled]="busy()">Recuperar comprobante</button>
+            </div>
+          }
+
+          @if (!cashShift() || cashShift()?.estado !== 'ABIERTO') {
+            @if (cierreInfo(); as c) {
+              <div class="panel" style="border-color: var(--green);">
+                <div class="panel-head"><h3>Turno #{{c.idTurno}} Cerrado</h3><span class="pill good">Arqueo Finalizado</span></div>
+                <div class="totals-box">

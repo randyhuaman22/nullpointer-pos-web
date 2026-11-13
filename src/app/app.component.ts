@@ -1384,3 +1384,169 @@ export class AppComponent implements OnDestroy {
     const detalles = b.lineas.map(l => this.toDetallePayload(l));
     const obs = !b.idPedido
       ? this.api.post<any>('/api/v1/pedidos/sincronizar', {
+          idMesa: b.idMesa,
+          observaciones: b.observaciones,
+          detalles,
+          idempotencia: llave,
+          enviarACocina: true,
+          fechaRegistroOffline: ahoraIso
+        })
+      : this.api
+          .put<any>(`/api/v1/pedidos/${b.idPedido}/detalles`, { detalles })
+          .pipe(switchMap(() => this.api.post<any>(`/api/v1/pedidos/${b.idPedido}/enviar-cocina`, {})));
+
+    obs.subscribe({
+      next: res => {
+        const p = normalizePedido(res?.pedido ?? res);
+        const usr = String(this.user()?.codigoTrabajador || '');
+        const limpios = this.borradores().filter(x => x.idMesa !== p.idMesa);
+        this.borradores.set(limpios);
+        if (usr) this.offline.guardarBorradores(this.api.baseUrl(), usr, limpios);
+        this.offlineBanner.set(false);
+        this.selectedPedido.set(p);
+        this.borrador.set({ idMesa: p.idMesa, lineas: p.lineas, observaciones: p.observaciones || '', idPedido: p.idPedido, creacionIncierta: false, llaveIdempotencia: llave });
+        this.modoSoloLecturaAviso.set('');
+        this.busy.set(false);
+        this.success.set('Comanda enviada a cocina exitosamente.');
+        this.loadSalonYMesas();
+      },
+      error: e => {
+        this.busy.set(false);
+        if (esErrorConexion(e)) {
+          this.encolarPedidoMozoOffline({ ...b, llaveIdempotencia: llave }, llave, ahoraIso);
+        } else {
+          this.error.set(extractErrorMessage(e, 'No se pudo enviar a cocina.'));
+        }
+      }
+    });
+  }
+
+  private encolarPedidoMozoOffline(b: Borrador, llave: string, ahoraIso: string): void {
+    const m = this.mesas().find(x => x.idMesa === b.idMesa) || this.selectedMesa();
+    const codMesa = m?.codigoMesa || `M${b.idMesa}`;
+    const idLocal = b.idPedido ?? -Math.max(1, Date.now());
+    const acc: AccionPendienteSync = {
+      idLocal: `sync-${llave}`,
+      tipo: 'ENVIAR_PEDIDO_MOZO',
+      llaveIdempotencia: llave,
+      descripcion: `Pedido ${codMesa} (${b.lineas.reduce((a, l) => a + l.cantidad, 0)} platos)`,
+      idMesa: b.idMesa,
+      codigoMesa: codMesa,
+      idPedidoLocal: idLocal < 0 ? idLocal : null,
+      idPedido: idLocal > 0 ? idLocal : null,
+      observaciones: b.observaciones,
+      lineas: b.lineas,
+      enviarACocina: true,
+      fechaRegistroOffline: ahoraIso
+    };
+    const usr = String(this.user()?.codigoTrabajador || '');
+    const limpios = this.borradores().filter(x => x.idMesa !== b.idMesa);
+    this.borradores.set(limpios);
+    if (usr) this.offline.guardarBorradores(this.api.baseUrl(), usr, limpios);
+    this.offlineBanner.set(true);
+    this.actualizarColaSync([...this.colaSync().filter(x => x.idLocal !== acc.idLocal), acc]);
+    const pedLoc = this.pedidosSalon().find(p => p.idMesa === b.idMesa && p.estado === 'PEDIDO_POR_SINCRONIZAR');
+    if (pedLoc) {
+      this.selectedPedido.set(pedLoc);
+      this.borrador.set({ idMesa: b.idMesa, lineas: pedLoc.lineas, observaciones: pedLoc.observaciones || '', idPedido: pedLoc.idPedido, llaveIdempotencia: llave });
+    }
+    this.modoSoloLecturaAviso.set('Pedido tomado sin conexión · Estado: PEDIDO (POR SINCRONIZAR).');
+    this.success.set(`Sin conexión: ${codMesa} guardado en cola para sincronizar.`);
+  }
+
+  get mesasLibresTraslado(): Mesa[] {
+    const act = this.selectedMesa()?.idMesa;
+    return this.mesas().filter(m => m.estado === 'LIBRE' && m.idMesa !== act);
+  }
+
+  confirmarTrasladoMesa(): void {
+    const p = this.selectedPedido();
+    if (!p || p.idPedido <= 0 || !this.trasladoDestinoId) return;
+    this.call(
+      this.api.put('/api/v1/mesas/trasladar', { idPedido: p.idPedido, idMesaDestino: this.trasladoDestinoId, motivo: this.trasladoMotivo.trim() || 'Traslado desde panel web' }),
+      () => {
+        this.trasladoModal.set(false);
+        this.trasladoDestinoId = null;
+        this.descartarBorradorLocal();
+        this.section.set('mesas');
+        this.loadSalonYMesas();
+      },
+      'Comanda trasladada a nueva mesa.'
+    );
+  }
+
+  // --- COCINA KDS ---
+  get kdsPedidosFiltrados(): Pedido[] {
+    const q = this.kdsSearch.toLowerCase().trim();
+    return this.cocinaPedidos()
+      .filter(p => {
+        const listos = this.listosDePedido(p);
+        const stOk =
+          this.kdsFilter === 'Todos' ||
+          (this.kdsFilter === 'Enviados' && p.estado === 'ENVIADO_COCINA') ||
+          (this.kdsFilter === 'Listos' && p.estado === 'LISTO') ||
+          (this.kdsFilter === 'En preparación' && (p.estado === 'EN_PREPARACION' || (p.estado === 'ENVIADO_COCINA' && listos > 0)));
+        const qOk = !q || p.codigoMesa.toLowerCase().includes(q) || p.codigoPedido.toLowerCase().includes(q) || p.lineas.some(l => l.nombre.toLowerCase().includes(q));
+        return stOk && qOk;
+      })
+      .sort((a, b) => {
+        const aDone = a.estado === 'LISTO' ? 1 : 0;
+        const bDone = b.estado === 'LISTO' ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        return String(a.fechaEnvio || a.fechaCreacion || '').localeCompare(String(b.fechaEnvio || b.fechaCreacion || ''));
+      });
+  }
+
+  isKdsBusy(id?: number | null): boolean {
+    return id != null && this.kdsBusyIds().includes(id);
+  }
+
+  minutosEspera(p: Pedido): number {
+    if (p.minutosTranscurridos != null) return Math.max(0, p.minutosTranscurridos);
+    const ref = p.fechaEnvio || p.fechaCreacion;
+    if (!ref) return 0;
+    const ms = this.ahoraMs() - new Date(ref).getTime();
+    return Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 60000)) : 0;
+  }
+
+  semaforoKds(p: Pedido): 'verde' | 'amarillo' | 'rojo' {
+    const n = String(p.nivelDemora || '').toUpperCase();
+    if (n === 'ROJO' || n === 'CRITICO') return 'rojo';
+    if (n === 'AMARILLO' || n === 'ALERTA') return 'amarillo';
+    const min = this.minutosEspera(p);
+    if (min >= 15) return 'rojo';
+    if (min >= 10) return 'amarillo';
+    return 'verde';
+  }
+
+  listosDePedido(p: Pedido): number {
+    return p.lineas.filter(l => ['LISTO', 'LISTO_POR_SINCRONIZAR', 'ENTREGADO'].includes(l.estado)).length;
+  }
+
+  markPlatoReady(l: LineaPedido, ped?: Pedido): void {
+    const id = l.idDetalle;
+    if (!id) { this.error.set('No se encontró el ID del detalle de la comanda.'); return; }
+    if (this.isKdsBusy(id)) return;
+    this.clearAlerts();
+    this.kdsBusyIds.set([...this.kdsBusyIds(), id]);
+    this.api.patch(`/api/v1/pedidos/detalle/${id}`, null).subscribe({
+      next: res => {
+        this.kdsBusyIds.set(this.kdsBusyIds().filter(x => x !== id));
+        const norm = res?.idPedido ? normalizePedido(res) : null;
+        this.cocinaPedidos.set(
+          this.cocinaPedidos().map(p => {
+            if (norm && p.idPedido === norm.idPedido) return norm;
+            if (!p.lineas.some(x => x.idDetalle === id)) return p;
+            const lineasAct = p.lineas.map(x => (x.idDetalle === id ? { ...x, estado: 'LISTO' } : x));
+            const todos = lineasAct.filter(x => x.estado !== 'ANULADO').every(x => ['LISTO', 'ENTREGADO'].includes(x.estado));
+            return { ...p, lineas: lineasAct, estado: todos ? 'LISTO' : p.estado };
+          })
+        );
+        this.success.set(`Plato "${l.nombre}" marcado como listo.`);
+        this.loadCocinaKds(true);
+        if (this.puedeMesas) this.fetchSalonSilencioso();
+      },
+      error: e => {
+        this.kdsBusyIds.set(this.kdsBusyIds().filter(x => x !== id));
+        if (esErrorConexion(e)) {
+          const acc: AccionPendienteSync = {
