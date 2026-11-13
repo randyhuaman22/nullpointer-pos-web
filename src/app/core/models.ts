@@ -230,3 +230,74 @@ export function formatearHoraLima(iso?: string | null): string {
   if (Number.isNaN(d.getTime())) return String(iso);
   try {
     return new Intl.DateTimeFormat('es-PE', {
+      timeZone: 'America/Lima',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).format(d);
+  } catch {
+    return d.toLocaleString('es-PE');
+  }
+}
+
+export function extractErrorMessage(e: any, fallback = 'No se pudo completar la operación.'): string {
+  return e?.error?.mensaje || e?.error?.message || e?.error?.error || e?.message || fallback;
+}
+
+export function esErrorConexion(e: any): boolean {
+  if (!navigator.onLine) return true;
+  const st = Number(e?.status ?? e?.codigo ?? -1);
+  return st === 0 || st === 408 || st === 502 || st === 503 || st === 504;
+}
+
+export function normalizeProducto(raw: any): Producto {
+  const precio = toNumber(raw?.precioUnitario ?? raw?.precio, 0);
+  return {
+    idProducto: Number(raw?.idProducto ?? raw?.id ?? 0),
+    codigoProducto: raw?.codigoProducto ?? null,
+    nombre: String(raw?.nombre ?? 'Producto'),
+    descripcion: raw?.descripcion ?? null,
+    urlImagen: raw?.urlImagen ?? null,
+    precioUnitario: precio,
+    precioCentimos: Math.round(precio * 100),
+    categoria: String(raw?.nombreCategoria ?? raw?.categoria ?? raw?.areaNegocio ?? 'General'),
+    idCategoria: raw?.idCategoria != null ? Number(raw.idCategoria) : undefined,
+    estacion: raw?.nombreEstacion ?? raw?.estacionCocina ?? null,
+    idEstacionCocina: raw?.idEstacionCocina != null ? Number(raw.idEstacionCocina) : undefined,
+    tiempoPreparacionMinutos: raw?.tiempoPreparacionMinutos != null ? Number(raw.tiempoPreparacionMinutos) : undefined,
+    disponible: raw?.disponible !== false,
+    destacado: Boolean(raw?.destacado),
+    activo: raw?.activo !== false,
+    ordenVisualizacion: raw?.ordenVisualizacion != null ? Number(raw.ordenVisualizacion) : 0
+  };
+}
+
+export function normalizePedido(raw: any): Pedido {
+  const detallesRaw = Array.isArray(raw?.detalles) ? raw.detalles : Array.isArray(raw?.lineas) ? raw.lineas : [];
+  const lineas: LineaPedido[] = detallesRaw.map((d: any) => {
+    const pUnit = d?.precioCentimos != null ? toNumber(d.precioCentimos, 0) / 100 : toNumber(d?.precioUnitario ?? d?.precio, 0);
+    return {
+      idDetalle: d?.idDetallePedido ?? d?.idDetalle ?? null,
+      idProducto: Number(d?.idProducto ?? 0),
+      nombre: String(d?.nombreProducto ?? d?.nombre ?? 'Plato'),
+      precioCentimos: Math.round(pUnit * 100),
+      cantidad: Number(d?.cantidad ?? 1),
+      observaciones: String(d?.observaciones ?? ''),
+      estado: String(d?.estado ?? 'PENDIENTE'),
+      opciones: Array.isArray(d?.opciones) ? d.opciones : []
+    };
+  });
+  const totalRaw = toNumber(raw?.importeTotal ?? raw?.total ?? raw?.totalPedido, -1);
+  const impCent = raw?.importeCentimos != null
+    ? Number(raw.importeCentimos)
+    : totalRaw >= 0
+      ? Math.round(totalRaw * 100)
+      : lineas.reduce((acc, l) => acc + l.precioCentimos * l.cantidad, 0);
+
+  return {
+    idPedido: Number(raw?.idPedido ?? raw?.id ?? 0),
+    codigoPedido: String(raw?.codigoPedido ?? `PED-${raw?.idPedido ?? 0}`),
+    idMesa: Number(raw?.idMesa ?? 0),
+    codigoMesa: String(raw?.codigoMesa ?? raw?.mesa ?? `M${raw?.idMesa ?? 0}`),

@@ -612,3 +612,140 @@
                 } @else {
                   @for (l of lineasComandaVisibles; track $index) {
                     <div class="ticket-line">
+                      <div class="ticket-row">
+                        <b style="flex:1;">{{l.nombre}}</b>
+                        <b class="tnum" style="color:var(--wine);">{{formatCentimos(l.precioCentimos * l.cantidad)}}</b>
+                      </div>
+                      <div class="ticket-row">
+                        <span class="sub" style="margin:0;">{{formatCentimos(l.precioCentimos)}} c/u</span>
+                        @if (selectedPedido()) {
+                          <span class="pill" [class.good]="l.estado === 'LISTO' || l.estado === 'ENTREGADO'" [class.warning]="l.estado === 'LISTO_POR_SINCRONIZAR'">{{l.estado}}</span>
+                        }
+                      </div>
+                      @if (l.observaciones) {
+                        <div class="pill warning" style="align-self:flex-start;">Nota: {{l.observaciones}}</div>
+                      }
+                      @if (editableComanda) {
+                        <div class="ticket-row" style="margin-top:4px;">
+                          <div class="stepper">
+                            <button type="button" [disabled]="busy() || l.cantidad <= 1" (click)="cambiarCantidadLinea($index, -1)">-</button>
+                            <b>{{l.cantidad}}</b>
+                            <button type="button" [disabled]="busy()" (click)="cambiarCantidadLinea($index, 1)">+</button>
+                          </div>
+                          <div class="row-actions">
+                            <button type="button" class="icon-btn small-btn" (click)="notaModal.set({ index: $index, texto: l.observaciones })">Nota</button>
+                            <button type="button" class="icon-btn danger-btn small-btn" (click)="quitarLinea($index)">Quitar</button>
+                          </div>
+                        </div>
+                      }
+                    </div>
+                  }
+                }
+
+                <label>Nota general del pedido</label>
+                <textarea rows="2" [ngModel]="borrador()?.observaciones || selectedPedido()?.observaciones || ''" (ngModelChange)="actualizarObservacionesBorrador($event)" [disabled]="!editableComanda || busy()"></textarea>
+
+                <div class="totals-box">
+                  <div class="totals-row"><span>Subtotal:</span><span class="tnum">{{formatCentimos(subtotalComandaCentimos)}}</span></div>
+                  <div class="totals-row"><span>IGV (18%):</span><span class="tnum">{{formatCentimos(igvComandaCentimos)}}</span></div>
+                  <div class="totals-row grand"><span>Total Comanda:</span><span class="tnum">{{formatCentimos(totalComandaCentimos)}}</span></div>
+                </div>
+
+                @if (editableComanda) {
+                  <div class="button-row">
+                    <button type="button" class="secondary" style="flex:1;" [disabled]="busy() || lineasComandaVisibles.length === 0" (click)="guardarBorradorServidor()">Guardar Borrador</button>
+                    <button type="button" class="primary" style="flex:1;" [disabled]="busy() || lineasComandaVisibles.length === 0" (click)="confirmarEnvioModal.set(true)">Enviar a Cocina →</button>
+                  </div>
+                }
+
+                @if (selectedPedido(); as sp) {
+                  <div class="button-row">
+                    @if ((isAdmin || sp.codigoMozo.toUpperCase() === (user()?.codigoTrabajador || '').toUpperCase()) && sp.estado !== 'PAGADO' && sp.estado !== 'ANULADO') {
+                      <button type="button" class="secondary small-btn" style="flex:1;" (click)="trasladoModal.set(true)">Trasladar Mesa</button>
+                    }
+                    @if (isAdmin && sp.idPedido > 0) {
+                      <button type="button" class="secondary small-btn" (click)="descuentoModal.set(sp)">Descuento</button>
+                      <button type="button" class="danger-outline small-btn" (click)="anularModal.set(sp)">Anular</button>
+                    }
+                  </div>
+                } @else if (borrador() && !borrador()?.idPedido && !borrador()?.creacionIncierta) {
+                  <div class="button-row">
+                    <button type="button" class="danger-outline small-btn" style="width:100%;" (click)="descartarBorradorLocal()">Descartar borrador local</button>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+        }
+
+        <!-- 4. UNIÓN DE MESAS -->
+        @else if (section() === 'grupos') {
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Unir mesas libres</h3>
+              <p class="sub">Haz clic en 2 o más mesas libres para unirlas y elige cuál será la principal.</p>
+              <div class="mesas-grid" style="grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); margin-bottom: 12px;">
+                @for (m of mesas(); track m.idMesa) {
+                  @if (m.estado === 'LIBRE') {
+                    <div class="mesa-card" [class.listo]="groupSelectedIds.includes(m.idMesa)" (click)="toggleGrupoMesa(m.idMesa)">
+                      <div class="mesa-bar"></div>
+                      <div class="mesa-body" style="padding:10px;">
+                        <b>{{m.codigoMesa}}</b>
+                        <small>{{m.nombreArea}} · {{m.capacidad}}p</small>
+                      </div>
+                    </div>
+                  }
+                }
+              </div>
+              @if (groupSelectedIds.length > 0) {
+                <label>Mesa principal del grupo</label>
+                <select [(ngModel)]="groupMainId">
+                  @for (id of groupSelectedIds; track id) {
+                    <option [ngValue]="id">Mesa {{nombreMesaPorId(id)}} (#{{id}})</option>
+                  }
+                </select>
+              }
+              <label>O ingresa números de mesa separados por coma</label>
+              <input [(ngModel)]="groupIds" placeholder="Ej. 1, 2">
+              <div class="button-row">
+                <button type="button" class="primary" [disabled]="busy()" (click)="createGroup()">Unir mesas seleccionadas</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3>Consultar o finalizar unión</h3>
+              <p class="sub">El sistema libera las mesas cuando se finaliza el grupo.</p>
+              <label>ID del grupo</label>
+              <input type="number" [(ngModel)]="groupId" placeholder="Ej. 1">
+              <div class="button-row">
+                <button type="button" class="secondary" [disabled]="busy()" (click)="queryGroup()">Consultar grupo</button>
+                <button type="button" class="danger-outline" [disabled]="busy()" (click)="finishGroup()">Finalizar unión</button>
+              </div>
+
+              @if (groupResult(); as gr) {
+                <div class="totals-box" style="margin-top:16px;">
+                  <div class="totals-row">
+                    <b>Grupo #{{gr.idGrupoMesas || gr.idGrupo}}</b>
+                    <span class="pill" [class.good]="gr.estado === 'ACTIVO'" [class.info]="gr.estado !== 'ACTIVO'">{{gr.estado || 'ACTIVO'}}</span>
+                  </div>
+                  <div class="totals-row">
+                    <span>Mesa Principal:</span>
+                    <b>{{nombreMesaPorId(gr.idMesaPrincipal)}}</b>
+                  </div>
+                  @if (gr.mesas?.length) {
+                    <div style="margin-top:8px;">
+                      <small style="color:var(--muted); font-weight:600;">MESAS UNIDAS:</small>
+                      <div class="pill-bar" style="margin:6px 0 0; flex-wrap:wrap;">
+                        @for (gm of gr.mesas; track gm.idMesa) {
+                          <span class="pill" [class.info]="gm.idMesa === gr.idMesaPrincipal">{{gm.codigoMesa}} · {{gm.area || gm.nombreArea}} ({{gm.capacidad}}p)</span>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
+
+        <!-- 5. COCINA KDS PRODUCCIÓN -->

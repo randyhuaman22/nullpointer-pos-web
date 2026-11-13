@@ -1107,3 +1107,280 @@ export class AppComponent implements OnDestroy {
     const nombres = this.categorias().map(c => c.nombre).filter(Boolean);
     return ['Todo', ...(nombres.length > 0 ? nombres : Array.from(new Set(this.productos().map(p => p.categoria))))];
   }
+
+  get productosMenuFiltrados(): Producto[] {
+    const q = this.comandaSearch.toLowerCase().trim();
+    return this.productos().filter(p => {
+      const catOk = this.comandaCat === 'Todo' || p.categoria === this.comandaCat;
+      const qOk = !q || p.nombre.toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q);
+      return catOk && qOk;
+    });
+  }
+
+  emojiPorCategoria(cat: string): string {
+    const clean = String(cat || 'PL').trim().toUpperCase();
+    return clean.slice(0, 2) || 'PL';
+  }
+
+  cantidadEnBorrador(idProducto: number): number {
+    return (this.borrador()?.lineas || []).filter(l => l.idProducto === idProducto).reduce((a, l) => a + l.cantidad, 0);
+  }
+
+  private persistirBorrador(b: Borrador): void {
+    const usr = String(this.user()?.codigoTrabajador || '');
+    const lista = this.borradores().filter(x => x.idMesa !== b.idMesa).concat(b);
+    this.borrador.set(b);
+    this.borradores.set(lista);
+    if (usr) this.offline.guardarBorradores(this.api.baseUrl(), usr, lista);
+  }
+
+  private limpiarBorradoresObsoletos(salonList: Pedido[]): void {
+    const usr = String(this.user()?.codigoTrabajador || '');
+    const idsActivos = new Set(salonList.map(p => p.idPedido));
+    const mesasOcup = new Set(salonList.map(p => p.idMesa));
+    const filtrados = this.borradores().filter(b =>
+      b.idPedido != null ? idsActivos.has(b.idPedido) : !mesasOcup.has(b.idMesa)
+    );
+    if (filtrados.length !== this.borradores().length) {
+      this.borradores.set(filtrados);
+      if (usr) this.offline.guardarBorradores(this.api.baseUrl(), usr, filtrados);
+    }
+  }
+
+  agregarProducto(p: Producto): void {
+    if (!this.editableComanda || this.busy()) return;
+    const cached = this.cacheOpciones.get(p.idProducto);
+    if (cached !== undefined) {
+      if (cached.length > 0) this.abrirModalOpciones(p, cached);
+      else this.agregarDirecto(p);
+      return;
+    }
+    this.api.get<any[]>(`/api/v1/menu/productos/${p.idProducto}/opciones`).subscribe({
+      next: grupos => {
+        const list = this.array(grupos);
+        this.cacheOpciones.set(p.idProducto, list);
+        if (list.length > 0) this.abrirModalOpciones(p, list);
+        else this.agregarDirecto(p);
+      },
+      error: () => this.agregarDirecto(p)
+    });
+  }
+
+  private abrirModalOpciones(producto: Producto, grupos: any[]): void {
+    const seleccion: Record<number, number> = {};
+    for (const g of grupos) {
+      if (g.obligatorio && Array.isArray(g.opciones) && g.opciones.length > 0) {
+        seleccion[Number(g.opciones[0].idOpcion)] = 1;
+      }
+    }
+    this.opcionesModal.set({ producto, grupos, seleccion, notas: '' });
+  }
+
+  toggleOpcion(grupo: any, opcion: any): void {
+    const m = this.opcionesModal();
+    if (!m) return;
+    const sel = { ...m.seleccion };
+    const idOp = Number(opcion.idOpcion);
+    const max = Number(grupo.seleccionMaxima || 1);
+    if (max === 1) {
+      for (const op of (grupo.opciones || [])) delete sel[Number(op.idOpcion)];
+      sel[idOp] = 1;
+    } else if (sel[idOp]) {
+      delete sel[idOp];
+    } else {
+      const actuales = (grupo.opciones || []).filter((op: any) => sel[Number(op.idOpcion)]).length;
+      if (actuales < max) sel[idOp] = 1;
+    }
+    this.opcionesModal.set({ ...m, seleccion: sel });
+  }
+
+  confirmarOpcionesProducto(): void {
+    const m = this.opcionesModal();
+    const b = this.borrador();
+    if (!m || !b) return;
+    const elegidas: { idOpcion: number; cantidad: number; nombre: string; precioAdicional: number }[] = [];
+    for (const g of m.grupos) {
+      let count = 0;
+      for (const op of (g.opciones || [])) {
+        const qty = m.seleccion[Number(op.idOpcion)] || 0;
+        if (qty > 0) {
+          count += qty;
+          elegidas.push({
+            idOpcion: Number(op.idOpcion),
+            cantidad: qty,
+            nombre: String(op.nombre),
+            precioAdicional: toNumber(op.precioAdicional, 0)
+          });
+        }
+      }
+      const min = g.obligatorio ? Math.max(1, Number(g.seleccionMinima || 1)) : Number(g.seleccionMinima || 0);
+      if (count < min) {
+        this.error.set(`Selecciona al menos ${min} opción(es) en "${g.nombre}".`);
+        return;
+      }
+    }
+    const extraCent = Math.round(elegidas.reduce((a, o) => a + o.precioAdicional * o.cantidad, 0) * 100);
+    const descOps = elegidas.map(o => o.nombre).join(', ');
+    const obsFinal = [descOps ? `Opciones: ${descOps}` : '', m.notas.trim()].filter(Boolean).join(' | ');
+    const nuevaLinea: LineaPedido = {
+      idProducto: m.producto.idProducto,
+      nombre: m.producto.nombre,
+      precioCentimos: m.producto.precioCentimos + extraCent,
+      cantidad: 1,
+      observaciones: obsFinal,
+      estado: 'PENDIENTE',
+      opciones: elegidas.map(o => ({ idOpcion: o.idOpcion, cantidad: o.cantidad, nombre: o.nombre, precioAdicional: o.precioAdicional }))
+    };
+    this.persistirBorrador({ ...b, lineas: [...b.lineas, nuevaLinea] });
+    this.opcionesModal.set(null);
+  }
+
+  private agregarDirecto(p: Producto): void {
+    const b = this.borrador();
+    if (!b || !this.editableComanda) return;
+    const idx = b.lineas.findIndex(l => l.idProducto === p.idProducto && !l.observaciones && (!l.opciones || l.opciones.length === 0));
+    const lineas = idx < 0
+      ? [...b.lineas, { idProducto: p.idProducto, nombre: p.nombre, precioCentimos: p.precioCentimos, cantidad: 1, observaciones: '', estado: 'PENDIENTE' }]
+      : b.lineas.map((l, i) => (i === idx ? { ...l, cantidad: Math.min(999, l.cantidad + 1) } : l));
+    this.persistirBorrador({ ...b, lineas });
+  }
+
+  restarProductoCatalogo(idProducto: number): void {
+    const b = this.borrador();
+    if (!b || !this.editableComanda) return;
+    const idx = b.lineas.findIndex(l => l.idProducto === idProducto);
+    if (idx < 0) return;
+    if (b.lineas[idx].cantidad > 1) this.cambiarCantidadLinea(idx, -1);
+    else this.quitarLinea(idx);
+  }
+
+  cambiarCantidadLinea(index: number, delta: number): void {
+    const b = this.borrador();
+    if (!b || !this.editableComanda) return;
+    this.persistirBorrador({
+      ...b,
+      lineas: b.lineas.map((l, i) => (i === index ? { ...l, cantidad: Math.max(1, Math.min(999, l.cantidad + delta)) } : l))
+    });
+  }
+
+  quitarLinea(index: number): void {
+    const b = this.borrador();
+    if (!b || !this.editableComanda) return;
+    this.persistirBorrador({ ...b, lineas: b.lineas.filter((_, i) => i !== index) });
+  }
+
+  guardarNotaLinea(): void {
+    const n = this.notaModal();
+    const b = this.borrador();
+    if (!n || !b) return;
+    this.persistirBorrador({
+      ...b,
+      lineas: b.lineas.map((l, i) => (i === n.index ? { ...l, observaciones: n.texto.trim().slice(0, 300) } : l))
+    });
+    this.notaModal.set(null);
+  }
+
+  actualizarObservacionesBorrador(texto: string): void {
+    const b = this.borrador();
+    if (!b || !this.editableComanda) return;
+    this.persistirBorrador({ ...b, observaciones: texto.slice(0, 1000) });
+  }
+
+  descartarBorradorLocal(): void {
+    const b = this.borrador();
+    if (!b) return;
+    const usr = String(this.user()?.codigoTrabajador || '');
+    const limpia = this.borradores().filter(x => x.idMesa !== b.idMesa);
+    this.borradores.set(limpia);
+    if (usr) this.offline.guardarBorradores(this.api.baseUrl(), usr, limpia);
+    this.borrador.set({ idMesa: b.idMesa, lineas: [], observaciones: '' });
+    this.selectedPedido.set(null);
+    this.success.set('Borrador local descartado.');
+  }
+
+  get lineasComandaVisibles(): LineaPedido[] {
+    const ped = this.selectedPedido();
+    const b = this.borrador();
+    return ped && ped.lineas.length > 0 ? ped.lineas : (b?.lineas || []);
+  }
+
+  get totalComandaCentimos(): number {
+    const ped = this.selectedPedido();
+    if (ped) return ped.importeCentimos;
+    return this.lineasComandaVisibles.reduce((a, l) => a + l.precioCentimos * l.cantidad, 0);
+  }
+
+  private toDetallePayload(l: LineaPedido): any {
+    return {
+      idProducto: l.idProducto,
+      cantidad: l.cantidad,
+      observaciones: l.observaciones || '',
+      opciones: (l.opciones || []).map(o => ({ idOpcion: o.idOpcion, cantidad: o.cantidad }))
+    };
+  }
+
+  guardarBorradorServidor(): void {
+    const b = this.borrador();
+    if (!b || b.lineas.length === 0) { this.error.set('Agrega al menos un plato a la comanda.'); return; }
+    this.busy.set(true);
+    const detalles = b.lineas.map(l => this.toDetallePayload(l));
+    if (!b.idPedido) {
+      const llave = b.llaveIdempotencia || this.idempotencyKey(`PED-${b.idMesa}`);
+      this.persistirBorrador({ ...b, creacionIncierta: true, llaveIdempotencia: llave });
+      this.api.post<any>('/api/v1/pedidos', { idMesa: b.idMesa, observaciones: b.observaciones, detalles, idempotencia: llave }).subscribe({
+        next: res => {
+          const p = normalizePedido(res);
+          this.selectedPedido.set(p);
+          this.persistirBorrador({ idMesa: b.idMesa, lineas: p.lineas, observaciones: p.observaciones || '', idPedido: p.idPedido, creacionIncierta: false, llaveIdempotencia: llave });
+          this.busy.set(false);
+          this.success.set(`Comanda ${p.codigoPedido} guardada en servidor.`);
+          this.loadSalonYMesas();
+        },
+        error: e => {
+          if (e?.status >= 400 && e?.status < 500) this.persistirBorrador({ ...b, creacionIncierta: false });
+          this.busy.set(false);
+          this.error.set(extractErrorMessage(e, 'No se pudo guardar el borrador.'));
+        }
+      });
+    } else {
+      this.api.put<any>(`/api/v1/pedidos/${b.idPedido}/detalles`, { detalles }).subscribe({
+        next: res => {
+          const p = normalizePedido(res);
+          this.selectedPedido.set(p);
+          this.persistirBorrador({ idMesa: b.idMesa, lineas: p.lineas, observaciones: p.observaciones || '', idPedido: p.idPedido, creacionIncierta: false });
+          this.busy.set(false);
+          this.success.set(`Comanda ${p.codigoPedido} actualizada.`);
+          this.loadSalonYMesas();
+        },
+        error: e => {
+          this.busy.set(false);
+          this.error.set(extractErrorMessage(e, 'No se pudo actualizar el borrador.'));
+        }
+      });
+    }
+  }
+
+  enviarComandaCocina(): void {
+    this.confirmarEnvioModal.set(false);
+    const b = this.borrador();
+    if (!b || b.lineas.length === 0) { this.error.set('Agrega al menos un plato antes de enviar a cocina.'); return; }
+    const llave = b.llaveIdempotencia || this.idempotencyKey(`PED-${b.idMesa}`);
+    const ahoraIso = new Date().toISOString();
+
+    if (b.idPedido && b.idPedido < 0) {
+      const nuevaCola = this.colaSync().map(acc =>
+        acc.tipo === 'ENVIAR_PEDIDO_MOZO' && acc.idPedidoLocal === b.idPedido
+          ? { ...acc, lineas: b.lineas, observaciones: b.observaciones, fechaRegistroOffline: ahoraIso, ultimoError: null }
+          : acc
+      );
+      this.actualizarColaSync(nuevaCola);
+      this.success.set('Pedido local actualizado (POR SINCRONIZAR).');
+      if (navigator.onLine) void this.sincronizarPendientes(false);
+      return;
+    }
+
+    this.persistirBorrador({ ...b, llaveIdempotencia: llave });
+    this.busy.set(true);
+    const detalles = b.lineas.map(l => this.toDetallePayload(l));
+    const obs = !b.idPedido
+      ? this.api.post<any>('/api/v1/pedidos/sincronizar', {
