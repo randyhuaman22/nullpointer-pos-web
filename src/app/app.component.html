@@ -1,1 +1,853 @@
-<!-- Base inicial NullPointer POS -->
+@if (!logged()) {
+  <div class="login-shell-app">
+    <div class="login-top-tools">
+      <button type="button" class="tool-circle" (click)="toggleDarkMode()" [title]="darkMode() ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'">
+        @if (darkMode()) {
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+        } @else {
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        }
+      </button>
+      <button type="button" class="tool-circle" (click)="openServerModal()" title="Configurar servidor">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+      </button>
+    </div>
+
+    <div class="login-card-app">
+      <div class="login-brand-center">
+        <img src="logo-wendys.jpg" alt="Wendy's Food" class="wendys-logo lg">
+        <h1>Wendy's Food</h1>
+        <p class="eyebrow">SISTEMA DE GESTIÓN &amp; PUNTO DE VENTA</p>
+      </div>
+
+      @if (error()) { <div class="alert error">{{error()}} <button type="button" (click)="error.set('')">×</button></div> }
+      @if (success()) { <div class="alert success">{{success()}} <button type="button" (click)="success.set('')">×</button></div> }
+
+      <label>Código de Colaborador</label>
+      <div class="input-icon-wrap">
+        <span class="in-ico">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M15 8h2M15 12h2M7 16h10"/></svg>
+        </span>
+        <input
+          [ngModel]="code"
+          (ngModelChange)="code = ($event || '').toUpperCase().slice(0, 20)"
+          autocomplete="username"
+          placeholder="ej. MOZ001, COC001, CAJ001, ADM001">
+      </div>
+
+      <label>PIN de Acceso</label>
+      <div class="inline-form" style="flex-wrap: nowrap;">
+        <div class="input-icon-wrap" style="flex: 1;">
+          <span class="in-ico">
+            <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <input
+            [(ngModel)]="pin"
+            [type]="showPin ? 'text' : 'password'"
+            maxlength="6"
+            inputmode="numeric"
+            placeholder="••••"
+            (keyup.enter)="login()">
+        </div>
+        <button type="button" class="secondary small-btn" (click)="showPin = !showPin" style="height: 38px;">
+          {{showPin ? 'Ocultar' : 'Ver'}}
+        </button>
+      </div>
+
+      <div class="server-chip-bar" (click)="openServerModal()">
+        <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+          <span class="dot"></span>
+          <div style="min-width:0;">
+            <small>Servidor:</small>
+            <b> {{apiUrl || api.baseUrl()}}</b>
+          </div>
+        </div>
+        <span class="server-chip-action">Cambiar IP</span>
+      </div>
+
+      <button type="button" class="primary wide" [disabled]="busy() || !code.trim() || pin.length < 4" (click)="login()">
+        <span>{{busy() ? 'Conectando…' : 'Ingresar al Sistema'}}</span>
+        <span>→</span>
+      </button>
+
+      <div class="login-footer-note">
+        Wendy's Food · NullPointer POS<br>
+        Célula G5 · UPeU
+      </div>
+    </div>
+  </div>
+} @else {
+  <div class="app-shell">
+    <!-- BARRA SUPERIOR LIMPIA -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="menu-trigger" (click)="drawerOpen.set(true)" title="Abrir menú de módulos">
+          <svg class="ico" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          <img src="logo-wendys.jpg" alt="Wendy's Food" class="wendys-logo sm">
+          <span>Menú</span>
+        </button>
+        <div class="crumb">Wendy's Food <span>/</span> <b>{{title()}}</b></div>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" class="secondary small-btn" (click)="realtime.toggleSound()" [title]="realtime.soundEnabled() ? 'Silenciar alertas' : 'Activar alertas sonoras'">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span>{{realtime.soundEnabled() ? 'Sonido ON' : 'Silencio'}}</span>
+        </button>
+        <button type="button" class="secondary small-btn" (click)="toggleDarkMode()">
+          @if (darkMode()) {
+            <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2"/></svg>
+            <span>Claro</span>
+          } @else {
+            <svg class="ico" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span>Oscuro</span>
+          }
+        </button>
+        @if (colaSync().length > 0) {
+          <button type="button" class="secondary small-btn" (click)="sincronizarPendientes(false)" [disabled]="offline.syncing()">
+            Sync ({{colaSync().length}})
+          </button>
+        }
+        <span class="live" [class.offline]="offlineBanner()">
+          <i [class.off]="offlineBanner()"></i>
+          {{offlineBanner() ? 'SIN CONEXIÓN' : realtime.socketState() === 'En vivo' ? 'EN VIVO' : 'EN LÍNEA'}}
+        </span>
+        <span class="today">{{now | date:'dd MMM yyyy'}}</span>
+        <div class="avatar top-avatar" title="Mi Perfil" (click)="go('perfil')">{{(user()?.nombreCompleto || 'U').slice(0, 1)}}</div>
+      </div>
+    </header>
+
+    <!-- MENÚ DESPLEGABLE LATERAL (DRAWER) -->
+    @if (drawerOpen()) {
+      <div class="drawer-backdrop" (click)="drawerOpen.set(false)">
+        <aside class="drawer-panel" (click)="$event.stopPropagation()">
+          <div class="drawer-header">
+            <div class="drawer-brand-row">
+              <div class="drawer-brand-title">
+                <img src="logo-wendys.jpg" alt="Wendy's Food" class="wendys-logo md">
+                <div>
+                  <b>Wendy's Food</b>
+                  <small>PANEL DASHBOARD POS</small>
+                </div>
+              </div>
+              <button type="button" class="drawer-close-btn" (click)="drawerOpen.set(false)">×</button>
+            </div>
+
+            <div class="drawer-user-card">
+              <div class="drawer-user-badge">{{(user()?.codigoTrabajador || 'US').slice(0, 2)}}</div>
+              <div class="drawer-user-meta">
+                <b>{{user()?.nombreCompleto || 'Usuario'}}</b>
+                <small>
+                  <span class="dot"></span>
+                  {{user()?.codigoTrabajador}} · {{role}}
+                </small>
+              </div>
+            </div>
+          </div>
+
+          <div class="drawer-scroll">
+            @for (grp of menuGroups; track grp) {
+              @let grpItems = menuByGroup(grp);
+              @if (grpItems.length > 0) {
+                <div class="drawer-group">
+                  <button type="button" class="drawer-group-btn" (click)="toggleMenuGroup(grp)">
+                    <span>{{grp}} ({{grpItems.length}})</span>
+                    <span>{{openGroups[grp] ? '▾' : '▸'}}</span>
+                  </button>
+                  @if (openGroups[grp]) {
+                    @for (item of grpItems; track item.id) {
+                      <button type="button" class="nav-item" [class.active]="section() === item.id" (click)="go(item.id)">
+                        @switch (item.icon) {
+                          @case ('dashboard') { <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> }
+                          @case ('mesas') { <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16v4H4zM6 10v8M18 10v8M10 10v8M14 10v8"/></svg> }
+                          @case ('comanda') { <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg> }
+                          @case ('grupos') { <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M11 7h6v6M7 11v6h6"/></svg> }
+                          @case ('cocina') { <svg class="ico" viewBox="0 0 24 24"><path d="M12 2c1 4-2 6-2 10a4 4 0 0 0 8 0c0-3-2-5-2-8-1 2-3 3-4-2z"/><path d="M5 20h14"/></svg> }
+                          @case ('caja') { <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg> }
+                          @case ('comprobantes') { <svg class="ico" viewBox="0 0 24 24"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/></svg> }
+                          @case ('menu') { <svg class="ico" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg> }
+                          @case ('categorias') { <svg class="ico" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> }
+                          @case ('estaciones') { <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12"/></svg> }
+                          @case ('inventario') { <svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> }
+                          @case ('compras') { <svg class="ico" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/></svg> }
+                          @case ('mermas') { <svg class="ico" viewBox="0 0 24 24"><polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/></svg> }
+                          @case ('recetas') { <svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> }
+                          @case ('usuarios') { <svg class="ico" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> }
+                          @case ('reportes') { <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> }
+                          @case ('auditoria') { <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> }
+                          @default { <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg> }
+                        }
+                        <span>{{item.label}}</span>
+                        @if (item.id === 'cocina' && cocinaPedidos().length > 0) {
+                          <span class="nav-badge">{{cocinaPedidos().length}}</span>
+                        }
+                        @if (item.id === 'mesas' && salonListasCount > 0) {
+                          <span class="nav-badge">{{salonListasCount}}</span>
+                        }
+                        @if (item.id === 'caja' && pendientesCobro().length > 0) {
+                          <span class="nav-badge">{{pendientesCobro().length}}</span>
+                        }
+                      </button>
+                    }
+                  }
+                </div>
+              }
+            }
+          </div>
+
+          <div class="drawer-footer">
+            <button type="button" class="secondary small-btn" style="width:100%; justify-content:space-between;" (click)="toggleDarkMode()">
+              <span>{{darkMode() ? 'Modo Noche KDS' : 'Modo Claro Bistro'}}</span>
+              <span class="pill">{{darkMode() ? 'Oscuro' : 'Claro'}}</span>
+            </button>
+            <div class="sub" style="margin:0; font-size:11px; display:flex; align-items:center; gap:6px;">
+              <span class="dot" [class.off]="offlineBanner()"></span>
+              <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{api.baseUrl()}}</span>
+            </div>
+            <button type="button" class="danger-outline small-btn" style="width:100%;" (click)="logout()">Cerrar Sesión</button>
+          </div>
+        </aside>
+      </div>
+    }
+
+    <main class="main">
+      <section class="content">
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">PANEL DE CONTROL / {{title() | uppercase}}</p>
+            <h1>{{title()}}</h1>
+            <p class="sub">{{section() === 'dashboard' ? 'Resumen operativo sincronizado en tiempo real con tu restaurante.' : 'Operación en vivo conectada al sistema central y app móvil.'}}</p>
+          </div>
+          <div class="heading-actions">
+            <button type="button" class="secondary" (click)="loadSection()" [disabled]="busy()">Actualizar</button>
+            @if (isAdmin && ['mesas','menu','categorias','estaciones','usuarios','inventario'].includes(section())) {
+              <button type="button" class="primary" (click)="openCreate()">+ Nuevo</button>
+            }
+          </div>
+        </div>
+
+        @if (colaSync().length > 0 || offlineBanner()) {
+          @let primeraCola = colaSync().length > 0 ? colaSync()[0] : null;
+          <div class="banner-live sync">
+            <div class="banner-icon">
+              <svg class="ico ico-lg" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </div>
+            <div style="flex: 1;">
+              <b>{{offline.syncing() ? 'Sincronizando cola local...' : offlineBanner() ? 'Modo Offline activo · ' + colaSync().length + ' pendientes' : 'Conexión lista · ' + colaSync().length + ' por sincronizar'}}</b>
+              <div class="sub" style="margin: 2px 0 0;">
+                {{primeraCola?.ultimoError || (offlineBanner() ? 'Pedidos y cobros se guardan localmente y se enviarán al volver la red.' : 'Presiona Sincronizar para aplicar las operaciones pendientes.')}}
+              </div>
+            </div>
+            <div class="row-actions">
+              <button type="button" class="primary small-btn" (click)="sincronizarPendientes(false)" [disabled]="offline.syncing()">Sincronizar</button>
+              @if (primeraCola?.ultimoError) {
+                <button type="button" class="danger-outline small-btn" (click)="descartarAccionSync(primeraCola!.idLocal)">Descartar</button>
+              }
+            </div>
+          </div>
+        }
+
+        @if (realtime.waiterBanner(); as wb) {
+          <div class="banner-live listo" (click)="realtime.dismissWaiterBanner(); go('mesas')">
+            <div class="banner-icon">
+              <svg class="ico ico-lg" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+            </div>
+            <div style="flex: 1;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <b style="color: var(--blue);">{{wb.titulo}}</b>
+                <span class="pill info">LISTO</span>
+              </div>
+              <div style="font-weight:600; margin-top:2px;">{{wb.subtitulo}}</div>
+              @if (wb.detalle) { <div class="sub" style="margin:2px 0 0;">{{wb.detalle}}</div> }
+            </div>
+            <button type="button" class="icon-btn" (click)="$event.stopPropagation(); realtime.dismissWaiterBanner()">×</button>
+          </div>
+        }
+
+        @if (realtime.cocinaBanner(); as cb) {
+          <div class="banner-live cocina" (click)="realtime.dismissCocinaBanner(); go('cocina')">
+            <div class="banner-icon">
+              <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            </div>
+            <div style="flex: 1;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <b style="color: var(--green);">{{cb.titulo}}</b>
+                <span class="pill good">EN VIVO</span>
+              </div>
+              <div style="font-weight:600; margin-top:2px;">{{cb.subtitulo}}</div>
+              @if (cb.detalle) { <div class="sub" style="margin:2px 0 0;">{{cb.detalle}}</div> }
+            </div>
+            <button type="button" class="icon-btn" (click)="$event.stopPropagation(); realtime.dismissCocinaBanner()">×</button>
+          </div>
+        }
+
+        @if (error()) { <div class="alert error">{{error()}} <button type="button" (click)="error.set('')">×</button></div> }
+        @if (success()) { <div class="alert success">{{success()}} <button type="button" (click)="success.set('')">×</button></div> }
+
+        <!-- 1. DASHBOARD -->
+        @if (section() === 'dashboard') {
+          <div class="welcome-card">
+            <div>
+              <p class="eyebrow">OPERACIÓN DEL RESTAURANTE</p>
+              <h2>Hola, {{(user()?.nombreCompleto || 'equipo').split(' ')[0]}}.</h2>
+              <p>Panel operativo conectado en tiempo real con la app móvil y las pantallas de servicio.</p>
+            </div>
+            <img src="logo-wendys.jpg" alt="Wendy's Food" class="wendys-logo md">
+          </div>
+
+          @if (realtime.permissionState() !== 'granted') {
+            <div class="info-strip warning-strip" style="justify-content: space-between; align-items: center;">
+              <div>
+                <b>Alertas de escritorio disponibles</b>
+                <span> Activa las notificaciones para recibir avisos emergentes con sonido cuando un pedido llegue a cocina o esté listo.</span>
+              </div>
+              <button type="button" class="primary small-btn" (click)="realtime.testNotifications()">Activar Alertas</button>
+            </div>
+          }
+
+          @if (role === 'ADMINISTRADOR' || role === 'MOZO') {
+            <div class="metric-grid">
+              <div class="metric">
+                <div class="metric-top"><small>Mesas libres</small><span class="metric-icon green"><svg class="ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span></div>
+                <strong>{{salonLibresCount}}</strong><span class="metric-foot">Disponibles</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Mesas ocupadas</small><span class="metric-icon red-box"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></span></div>
+                <strong>{{salonOcupadasCount}}</strong><span class="metric-foot">En servicio</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Listos para servir</small><span class="metric-icon blue"><svg class="ico" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/></svg></span></div>
+                <strong>{{salonListasCount}}</strong><span class="metric-foot">Listos en cocina</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Total Salón</small><span class="metric-icon burgundy"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></svg></span></div>
+                <strong>{{mesas().length}}</strong><span class="metric-foot">{{user()?.codigoTrabajador}}</span>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <div><h3>Estado del salón</h3><p>Haz clic en cualquier mesa para abrir su comanda</p></div>
+                <button type="button" class="link-btn" (click)="go('mesas')">Abrir Salón Interactivo →</button>
+              </div>
+              <div class="mesas-grid">
+                @for (m of mesas().slice(0, 8); track m.idMesa) {
+                  @let ped = pedidoEnMesa(m);
+                  @let est = estadoVisualMesa(m, ped);
+                  <div class="mesa-card" [class.listo]="est === 'LISTO' || est === 'LISTO (SYNC)'" [class.ocupada]="est === 'OCUPADA'" [class.sync]="est === 'PEDIDO (SYNC)' || est === 'BORRADOR'" (click)="openMesa(m)">
+                    <div class="mesa-bar"></div>
+                    <div class="mesa-body">
+                      <div class="mesa-top">
+                        <div>
+                          <div class="mesa-code">{{m.codigoMesa}}</div>
+                          <div class="mesa-area">{{m.nombreArea}}</div>
+                        </div>
+                        <span class="pill" [class.good]="est === 'LIBRE'" [class.info]="est === 'LISTO' || est === 'LISTO (SYNC)'" [class.bad]="est === 'OCUPADA'" [class.warning]="est === 'PEDIDO (SYNC)' || est === 'BORRADOR'">{{est}}</span>
+                      </div>
+                      <div class="mesa-meta">
+                        <span>{{m.capacidad}} pers.</span>
+                        <span class="mesa-amount">{{formatCentimos(montoVisualMesa(m, ped))}}</span>
+                      </div>
+                    </div>
+                  </div>
+                }
+              </div>
+            </div>
+          } @else if (role === 'COCINERO') {
+            <div class="metric-grid">
+              <div class="metric">
+                <div class="metric-top"><small>Comandas activas</small><span class="metric-icon burgundy"><svg class="ico" viewBox="0 0 24 24"><path d="M12 2c1 4-2 6-2 10a4 4 0 0 0 8 0c0-3-2-5-2-8"/></svg></span></div>
+                <strong>{{stats().count || 0}}</strong><span class="metric-foot">En KDS</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Platos en cola</small><span class="metric-icon blue"><svg class="ico" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg></span></div>
+                <strong>{{stats().details || 0}}</strong><span class="metric-foot">Por preparar</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Con alerta</small><span class="metric-icon orange"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span></div>
+                <strong>{{stats().delayed || 0}}</strong><span class="metric-foot">Revisión prioritaria</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Conexión en vivo</small><span class="metric-icon green"><svg class="ico" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span></div>
+                <strong class="status-word">{{realtime.socketState()}}</strong><span class="metric-foot">Auto-sincronización activa</span>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Comandas en cocina</h3><button type="button" class="link-btn" (click)="go('cocina')">Abrir Monitor KDS →</button></div>
+              <div class="table-wrap"><table><thead><tr><th>PEDIDO</th><th>MESA</th><th>ESTADO</th><th>DEMORA</th><th>PLATOS</th></tr></thead><tbody>
+                @for (r of cocinaPedidos().slice(0, 10); track r.idPedido) {
+                  <tr><td><b>{{r.codigoPedido}}</b></td><td>{{r.codigoMesa}}</td><td><span class="pill" [class.info]="r.estado === 'LISTO'">{{r.estado}}</span></td><td>{{r.nivelDemora || 'NORMAL'}}</td><td>{{r.lineas.length}}</td></tr>
+                } @empty { <tr><td colspan="5" class="empty">No hay comandas pendientes.</td></tr> }
+              </tbody></table></div>
+            </div>
+          } @else if (role === 'CAJERO') {
+            <div class="metric-grid">
+              <div class="metric">
+                <div class="metric-top"><small>Pedidos por cobrar</small><span class="metric-icon orange"><svg class="ico" viewBox="0 0 24 24"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2z"/></svg></span></div>
+                <strong>{{pendientesCobro().length}}</strong><span class="metric-foot">Cuentas abiertas</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Total pendiente</small><span class="metric-icon green"><svg class="ico" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span></div>
+                <strong>{{formatSoles(stats().total || 0)}}</strong><span class="metric-foot">En caja</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Rol activo</small><span class="metric-icon burgundy"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></span></div>
+                <strong class="status-word">CAJERO</strong><span class="metric-foot">{{user()?.codigoTrabajador}}</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Estado</small><span class="metric-icon blue"><svg class="ico" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span></div>
+                <strong class="status-word">{{realtime.socketState()}}</strong><span class="metric-foot">Sincronizado</span>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Cuentas pendientes de cobro</h3><button type="button" class="link-btn" (click)="go('caja')">Ir a Caja →</button></div>
+              <div class="table-wrap"><table><thead><tr><th>PEDIDO</th><th>MESA</th><th>ESTADO</th><th>TOTAL</th></tr></thead><tbody>
+                @for (p of pendientesCobro().slice(0, 10); track p.idPedido) {
+                  <tr><td><b>{{p.codigoPedido}}</b></td><td>{{p.codigoMesa}}</td><td><span class="pill" [class.info]="p.estado === 'LISTO'">{{p.estado}}</span></td><td class="tnum">{{formatCentimos(p.importeCentimos)}}</td></tr>
+                } @empty { <tr><td colspan="4" class="empty">No hay cuentas pendientes.</td></tr> }
+              </tbody></table></div>
+            </div>
+          } @else {
+            <div class="metric-grid two-metrics">
+              <div class="metric">
+                <div class="metric-top"><small>Alertas stock crítico</small><span class="metric-icon red-box"><svg class="ico" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg></span></div>
+                <strong>{{alertasStock().length}}</strong><span class="metric-foot">Requiere compra</span>
+              </div>
+              <div class="metric">
+                <div class="metric-top"><small>Rol activo</small><span class="metric-icon burgundy"><svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></span></div>
+                <strong class="status-word">ALMACENERO</strong><span class="metric-foot">{{user()?.codigoTrabajador}}</span>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Alertas de stock</h3><button type="button" class="link-btn" (click)="go('inventario')">Abrir Inventario →</button></div>
+              <div class="table-wrap"><table><thead><tr><th>INSUMO</th><th>STOCK ACTUAL</th><th>MÍNIMO</th></tr></thead><tbody>
+                @for (a of alertasStock().slice(0, 10); track a.idInsumo) {
+                  <tr><td><b>{{a.nombre}}</b></td><td>{{a.stockActual}} {{a.unidad}}</td><td>{{a.stockMinimo}} {{a.unidad}}</td></tr>
+                } @empty { <tr><td colspan="3" class="empty">No hay alertas críticas de stock.</td></tr> }
+              </tbody></table></div>
+            </div>
+          }
+        }
+
+        <!-- 2. SALÓN INTERACTIVO & MESAS -->
+        @else if (section() === 'mesas') {
+          @if (isAdmin) {
+            <div class="pill-bar">
+              <button type="button" class="chip-btn" [class.active]="mesasTab === 'salon'" (click)="mesasTab = 'salon'; loadSalonYMesas()">Salón Interactivo (POS)</button>
+              <button type="button" class="chip-btn" [class.active]="mesasTab === 'admin'" (click)="mesasTab = 'admin'; loadSalonYMesas(false)">Administración de Mesas</button>
+            </div>
+          }
+
+          @if (mesasTab === 'salon' || !isAdmin) {
+            <div class="metric-grid">
+              <div class="metric"><small>Libres</small><strong>{{salonLibresCount}}</strong></div>
+              <div class="metric"><small>Ocupadas</small><strong>{{salonOcupadasCount}}</strong></div>
+              <div class="metric"><small>Listas en cocina</small><strong>{{salonListasCount}}</strong></div>
+              <div class="metric"><small>Total Salón</small><strong>{{mesas().length}}</strong></div>
+            </div>
+
+            <div class="pill-bar">
+              @for (a of salonAreas; track a) {
+                <button type="button" class="chip-btn" [class.active]="salonArea === a" (click)="salonArea = a">{{a}}</button>
+              }
+            </div>
+            <div class="pill-bar">
+              @for (est of ['Todas', 'Libres', 'Ocupadas', 'Listas']; track est) {
+                <button type="button" class="chip-btn soft" [class.active]="salonEstado === est" (click)="salonEstado = est">{{est}}</button>
+              }
+            </div>
+
+            <div class="mesas-grid">
+              @for (m of mesasFiltradas; track m.idMesa) {
+                @let ped = pedidoEnMesa(m);
+                @let est = estadoVisualMesa(m, ped);
+                <div class="mesa-card" [class.listo]="est === 'LISTO' || est === 'LISTO (SYNC)'" [class.ocupada]="est === 'OCUPADA'" [class.sync]="est === 'PEDIDO (SYNC)' || est === 'BORRADOR'" (click)="openMesa(m)">
+                  <div class="mesa-bar"></div>
+                  <div class="mesa-body">
+                    <div class="mesa-top">
+                      <div>
+                        <div class="mesa-code">{{m.codigoMesa}}</div>
+                        <div class="mesa-area">{{m.nombreArea}}</div>
+                      </div>
+                      <span class="pill" [class.good]="est === 'LIBRE'" [class.info]="est === 'LISTO' || est === 'LISTO (SYNC)'" [class.bad]="est === 'OCUPADA'" [class.warning]="est === 'PEDIDO (SYNC)' || est === 'BORRADOR'">{{est}}</span>
+                    </div>
+                    <div class="mesa-meta">
+                      <span>{{m.capacidad}} pers. · {{ped?.codigoMozo || 'Disponible'}}</span>
+                    </div>
+                    <div class="mesa-meta" style="align-items:center;">
+                      <span class="mesa-amount">{{formatCentimos(montoVisualMesa(m, ped))}}</span>
+                      <span style="color:var(--wine); font-weight:600; font-size:12px;">{{ped ? 'Ver comanda →' : 'Tomar pedido →'}}</span>
+                    </div>
+                  </div>
+                </div>
+              } @empty {
+                <div class="panel empty" style="grid-column: 1 / -1;">No hay mesas con ese filtro.</div>
+              }
+            </div>
+          } @else {
+            <div class="panel">
+              <div class="panel-head">
+                <div><h3>Administración de mesas</h3><p>Alta, edición, baja lógica, restauración y mantenimiento.</p></div>
+                <div class="searchbox">
+                  <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input [(ngModel)]="search" placeholder="Buscar mesa…">
+                </div>
+              </div>
+              <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>ÁREA</th><th>CAPACIDAD</th><th>ESTADO</th><th>ACTIVA</th><th>ACCIONES</th></tr></thead><tbody>
+                @for (r of filtered; track $index) {
+                  <tr>
+                    <td><b>{{value(r,'codigoMesa','codigo')}}</b></td>
+                    <td>{{value(r,'nombreArea','area')}}</td>
+                    <td>{{value(r,'capacidad')}}</td>
+                    <td><span class="pill">{{value(r,'estado')}}</span></td>
+                    <td>{{r.activo === false ? 'No' : 'Sí'}}</td>
+                    <td>
+                      <div class="row-actions">
+                        <button type="button" class="icon-btn" (click)="openEdit(r)" title="Editar">Editar</button>
+                        <button type="button" class="icon-btn" (click)="toggleActive(r)" title="Desactivar/restaurar">Estado</button>
+                        <button type="button" class="icon-btn" (click)="tableMaintenance(r, 'fuera-servicio')" title="Fuera de servicio">Pausar</button>
+                        <button type="button" class="icon-btn" (click)="tableMaintenance(r, 'habilitar')" title="Habilitar">Habilitar</button>
+                      </div>
+                    </td>
+                  </tr>
+                } @empty { <tr><td colspan="6" class="empty">No hay mesas encontradas.</td></tr> }
+              </tbody></table></div>
+            </div>
+          }
+        }
+
+        <!-- 3. COMANDA POS INTERACTIVA -->
+        @else if (section() === 'comanda') {
+          @if (!borrador()) {
+            <div class="panel">
+              <h3>Selecciona una mesa primero</h3>
+              <p class="sub">Ve al Salón Interactivo para elegir una mesa libre u ocupada y tomar su comanda.</p>
+              <button type="button" class="primary" (click)="go('mesas')">Ir al Salón →</button>
+            </div>
+          } @else {
+            <div class="panel" style="padding: 14px 18px;">
+              <div class="panel-head" style="margin-bottom: 8px;">
+                <div>
+                  <h3 style="font-size: 17px;">Mesa {{selectedMesa()?.codigoMesa || borrador()?.idMesa}} · {{selectedPedido() ? selectedPedido()?.codigoPedido + ' (' + selectedPedido()?.estado + ')' : 'Borrador en edición'}}</h3>
+                  <p>{{lineasComandaVisibles.length}} línea(s) · {{formatCentimos(totalComandaCentimos)}}</p>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="secondary small-btn" (click)="go('mesas')">← Cambiar Mesa</button>
+                  @if (!selectedPedido() && !modoSoloLecturaAviso()) {
+                    <div class="inline-form">
+                      <input type="number" [(ngModel)]="recuperarPedidoId" placeholder="ID pedido" style="width: 110px; padding: 7px 10px;">
+                      <button type="button" class="secondary small-btn" (click)="recuperarPedidoPorId(recuperarPedidoId); recuperarPedidoId = ''">Recuperar</button>
+                    </div>
+                  }
+                </div>
+              </div>
+              @if (borrador()?.creacionIncierta) {
+                <div class="alert error">No se pudo confirmar la creación del pedido. Recupera por ID antes de continuar.</div>
+              }
+              @if (modoSoloLecturaAviso()) {
+                <div class="info-strip warning-strip" style="margin: 6px 0 0;"><b>Aviso:</b><span> {{modoSoloLecturaAviso()}}</span></div>
+              }
+            </div>
+
+            <div class="pos-split">
+              <div class="panel">
+                <div class="panel-head">
+                  <div><h3>Catálogo del Menú ({{productos().length}})</h3><p>Haz clic para agregar o ajustar cantidades</p></div>
+                  <div class="searchbox">
+                    <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input [(ngModel)]="comandaSearch" placeholder="Buscar plato, bebida…">
+                  </div>
+                </div>
+                <div class="pill-bar">
+                  @for (cat of categoriasMenu; track cat) {
+                    <button type="button" class="chip-btn" [class.active]="comandaCat === cat" (click)="comandaCat = cat">{{cat}}</button>
+                  }
+                </div>
+                <div class="catalog-grid">
+                  @for (p of productosMenuFiltrados; track p.idProducto) {
+                    @let qty = cantidadEnBorrador(p.idProducto);
+                    <div class="dish-card" [class.in-cart]="qty > 0">
+                      <div class="dish-head">
+                        <div class="dish-emoji">{{emojiPorCategoria(p.categoria)}}</div>
+                        <div style="flex:1; min-width:0;">
+                          <div style="display:flex; justify-content:space-between; gap:4px; align-items:flex-start;">
+                            <b style="font-size:13px;">{{p.nombre}}</b>
+                            @if (p.destacado || p.idProducto % 2 === 0) {
+                              <span class="pill warning">TOP</span>
+                            }
+                          </div>
+                          <div class="cell-sub">{{p.descripcion || p.categoria}}</div>
+                        </div>
+                      </div>
+                      <div class="dish-foot">
+                        <span class="dish-price">{{formatCentimos(p.precioCentimos)}}</span>
+                        @if (qty === 0) {
+                          <button type="button" class="primary small-btn" [disabled]="busy() || !editableComanda" (click)="agregarProducto(p)">+ Agregar</button>
+                        } @else {
+                          <div class="stepper">
+                            <button type="button" [disabled]="busy() || !editableComanda" (click)="restarProductoCatalogo(p.idProducto)">-</button>
+                            <b>{{qty}}</b>
+                            <button type="button" [disabled]="busy() || !editableComanda" (click)="agregarProducto(p)">+</button>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  } @empty {
+                    <div class="empty" style="grid-column: 1 / -1;">No hay platos disponibles con ese filtro.</div>
+                  }
+                </div>
+              </div>
+
+              <div class="panel" style="position: sticky; top: 76px;">
+                <div class="panel-head">
+                  <div><h3>Resumen de Comanda</h3><p>{{selectedPedido() ? 'Mozo: ' + selectedPedido()?.codigoMozo : 'En preparación de pedido'}}</p></div>
+                  @if (selectedPedido(); as sp) {
+                    <span class="pill" [class.info]="sp.estado === 'LISTO'" [class.warning]="sp.estado === 'PEDIDO_POR_SINCRONIZAR' || sp.estado === 'LISTO_POR_SINCRONIZAR'" [class.good]="sp.estado === 'ENVIADO_COCINA' || sp.estado === 'EN_PREPARACION'">
+                      {{sp.estado.replace('_', ' ')}}
+                    </span>
+                  }
+                </div>
+
+                @if (lineasComandaVisibles.length === 0) {
+                  <div class="empty">La comanda está vacía. Agrega platos desde el catálogo.</div>
+                } @else {
+                  @for (l of lineasComandaVisibles; track $index) {
+                    <div class="ticket-line">
+                      <div class="ticket-row">
+                        <b style="flex:1;">{{l.nombre}}</b>
+                        <b class="tnum" style="color:var(--wine);">{{formatCentimos(l.precioCentimos * l.cantidad)}}</b>
+                      </div>
+                      <div class="ticket-row">
+                        <span class="sub" style="margin:0;">{{formatCentimos(l.precioCentimos)}} c/u</span>
+                        @if (selectedPedido()) {
+                          <span class="pill" [class.good]="l.estado === 'LISTO' || l.estado === 'ENTREGADO'" [class.warning]="l.estado === 'LISTO_POR_SINCRONIZAR'">{{l.estado}}</span>
+                        }
+                      </div>
+                      @if (l.observaciones) {
+                        <div class="pill warning" style="align-self:flex-start;">Nota: {{l.observaciones}}</div>
+                      }
+                      @if (editableComanda) {
+                        <div class="ticket-row" style="margin-top:4px;">
+                          <div class="stepper">
+                            <button type="button" [disabled]="busy() || l.cantidad <= 1" (click)="cambiarCantidadLinea($index, -1)">-</button>
+                            <b>{{l.cantidad}}</b>
+                            <button type="button" [disabled]="busy()" (click)="cambiarCantidadLinea($index, 1)">+</button>
+                          </div>
+                          <div class="row-actions">
+                            <button type="button" class="icon-btn small-btn" (click)="notaModal.set({ index: $index, texto: l.observaciones })">Nota</button>
+                            <button type="button" class="icon-btn danger-btn small-btn" (click)="quitarLinea($index)">Quitar</button>
+                          </div>
+                        </div>
+                      }
+                    </div>
+                  }
+                }
+
+                <label>Nota general del pedido</label>
+                <textarea rows="2" [ngModel]="borrador()?.observaciones || selectedPedido()?.observaciones || ''" (ngModelChange)="actualizarObservacionesBorrador($event)" [disabled]="!editableComanda || busy()"></textarea>
+
+                <div class="totals-box">
+                  <div class="totals-row"><span>Subtotal:</span><span class="tnum">{{formatCentimos(subtotalComandaCentimos)}}</span></div>
+                  <div class="totals-row"><span>IGV (18%):</span><span class="tnum">{{formatCentimos(igvComandaCentimos)}}</span></div>
+                  <div class="totals-row grand"><span>Total Comanda:</span><span class="tnum">{{formatCentimos(totalComandaCentimos)}}</span></div>
+                </div>
+
+                @if (editableComanda) {
+                  <div class="button-row">
+                    <button type="button" class="secondary" style="flex:1;" [disabled]="busy() || lineasComandaVisibles.length === 0" (click)="guardarBorradorServidor()">Guardar Borrador</button>
+                    <button type="button" class="primary" style="flex:1;" [disabled]="busy() || lineasComandaVisibles.length === 0" (click)="confirmarEnvioModal.set(true)">Enviar a Cocina →</button>
+                  </div>
+                }
+
+                @if (selectedPedido(); as sp) {
+                  <div class="button-row">
+                    @if ((isAdmin || sp.codigoMozo.toUpperCase() === (user()?.codigoTrabajador || '').toUpperCase()) && sp.estado !== 'PAGADO' && sp.estado !== 'ANULADO') {
+                      <button type="button" class="secondary small-btn" style="flex:1;" (click)="trasladoModal.set(true)">Trasladar Mesa</button>
+                    }
+                    @if (isAdmin && sp.idPedido > 0) {
+                      <button type="button" class="secondary small-btn" (click)="descuentoModal.set(sp)">Descuento</button>
+                      <button type="button" class="danger-outline small-btn" (click)="anularModal.set(sp)">Anular</button>
+                    }
+                  </div>
+                } @else if (borrador() && !borrador()?.idPedido && !borrador()?.creacionIncierta) {
+                  <div class="button-row">
+                    <button type="button" class="danger-outline small-btn" style="width:100%;" (click)="descartarBorradorLocal()">Descartar borrador local</button>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+        }
+
+        <!-- 4. UNIÓN DE MESAS -->
+        @else if (section() === 'grupos') {
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Unir mesas libres</h3>
+              <p class="sub">Haz clic en 2 o más mesas libres para unirlas y elige cuál será la principal.</p>
+              <div class="mesas-grid" style="grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); margin-bottom: 12px;">
+                @for (m of mesas(); track m.idMesa) {
+                  @if (m.estado === 'LIBRE') {
+                    <div class="mesa-card" [class.listo]="groupSelectedIds.includes(m.idMesa)" (click)="toggleGrupoMesa(m.idMesa)">
+                      <div class="mesa-bar"></div>
+                      <div class="mesa-body" style="padding:10px;">
+                        <b>{{m.codigoMesa}}</b>
+                        <small>{{m.nombreArea}} · {{m.capacidad}}p</small>
+                      </div>
+                    </div>
+                  }
+                }
+              </div>
+              @if (groupSelectedIds.length > 0) {
+                <label>Mesa principal del grupo</label>
+                <select [(ngModel)]="groupMainId">
+                  @for (id of groupSelectedIds; track id) {
+                    <option [ngValue]="id">Mesa {{nombreMesaPorId(id)}} (#{{id}})</option>
+                  }
+                </select>
+              }
+              <label>O ingresa números de mesa separados por coma</label>
+              <input [(ngModel)]="groupIds" placeholder="Ej. 1, 2">
+              <div class="button-row">
+                <button type="button" class="primary" [disabled]="busy()" (click)="createGroup()">Unir mesas seleccionadas</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3>Consultar o finalizar unión</h3>
+              <p class="sub">El sistema libera las mesas cuando se finaliza el grupo.</p>
+              <label>ID del grupo</label>
+              <input type="number" [(ngModel)]="groupId" placeholder="Ej. 1">
+              <div class="button-row">
+                <button type="button" class="secondary" [disabled]="busy()" (click)="queryGroup()">Consultar grupo</button>
+                <button type="button" class="danger-outline" [disabled]="busy()" (click)="finishGroup()">Finalizar unión</button>
+              </div>
+
+              @if (groupResult(); as gr) {
+                <div class="totals-box" style="margin-top:16px;">
+                  <div class="totals-row">
+                    <b>Grupo #{{gr.idGrupoMesas || gr.idGrupo}}</b>
+                    <span class="pill" [class.good]="gr.estado === 'ACTIVO'" [class.info]="gr.estado !== 'ACTIVO'">{{gr.estado || 'ACTIVO'}}</span>
+                  </div>
+                  <div class="totals-row">
+                    <span>Mesa Principal:</span>
+                    <b>{{nombreMesaPorId(gr.idMesaPrincipal)}}</b>
+                  </div>
+                  @if (gr.mesas?.length) {
+                    <div style="margin-top:8px;">
+                      <small style="color:var(--muted); font-weight:600;">MESAS UNIDAS:</small>
+                      <div class="pill-bar" style="margin:6px 0 0; flex-wrap:wrap;">
+                        @for (gm of gr.mesas; track gm.idMesa) {
+                          <span class="pill" [class.info]="gm.idMesa === gr.idMesaPrincipal">{{gm.codigoMesa}} · {{gm.area || gm.nombreArea}} ({{gm.capacidad}}p)</span>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
+
+        <!-- 5. COCINA KDS PRODUCCIÓN -->
+        @else if (section() === 'cocina') {
+          <div class="panel" style="padding: 16px 18px;">
+            <div class="panel-head" style="margin-bottom: 10px;">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="pill good">Monitor Automático KDS (WebSocket + Sondeo 2.5s)</span>
+                <span class="sub" style="margin:0;">{{cocinaPedidos().length}} comanda(s) activas</span>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="secondary small-btn" (click)="agotadosModal.set(true)">Agotados / Menú</button>
+              </div>
+            </div>
+            <div class="filters" style="margin-bottom: 10px;">
+              <div class="searchbox" style="flex:1;">
+                <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input [(ngModel)]="kdsSearch" placeholder="Filtrar por mesa, código o plato..." style="width:100%;">
+              </div>
+            </div>
+            <div class="pill-bar" style="margin-bottom: 0;">
+              @for (f of ['Todos', 'Enviados', 'En preparación', 'Listos']; track f) {
+                <button type="button" class="chip-btn" [class.active]="kdsFilter === f" (click)="kdsFilter = f">{{f}}</button>
+              }
+            </div>
+          </div>
+
+          <div class="kds-grid">
+            @for (p of kdsPedidosFiltrados; track p.idPedido) {
+              @let sem = semaforoKds(p);
+              @let listos = listosDePedido(p);
+              @let pedidoYaListo = p.estado === 'LISTO';
+              @let pct = p.lineas.length > 0 ? (listos * 100 / p.lineas.length) : 0;
+              <article class="kds-card" [class.listo-card]="pedidoYaListo" [class.verde]="!pedidoYaListo && sem === 'verde'" [class.amarillo]="!pedidoYaListo && sem === 'amarillo'" [class.rojo]="!pedidoYaListo && sem === 'rojo'">
+                <div class="kds-head">
+                  <div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <b style="font-size: 16px;">MESA {{p.codigoMesa}}</b>
+                      <span class="pill" [class.info]="pedidoYaListo" [class.good]="!pedidoYaListo && sem === 'verde'" [class.warning]="!pedidoYaListo && sem === 'amarillo'" [class.bad]="!pedidoYaListo && sem === 'rojo'">
+                        {{pedidoYaListo ? 'LISTO · ESPERANDO CAJA' : sem === 'rojo' ? 'URGENTE' : sem === 'amarillo' ? 'ATENCIÓN' : 'A TIEMPO'}}
+                      </span>
+                    </div>
+                    <div class="sub" style="margin:3px 0 0;">{{p.codigoPedido}} · Mozo: {{p.codigoMozo || '—'}} · {{listos}}/{{p.lineas.length}} listos</div>
+                  </div>
+                  <span class="pill tnum">{{minutosEspera(p)}} min</span>
+                </div>
+                <div class="kds-body">
+                  <div class="progress-track">
+                    <div class="progress-fill" [class.azul]="pedidoYaListo" [class.amarillo]="!pedidoYaListo && sem === 'amarillo'" [class.rojo]="!pedidoYaListo && sem === 'rojo'" [style.width.%]="pct"></div>
+                  </div>
+                  @for (l of p.lineas; track l.idDetalle || $index) {
+                    @let syncListo = l.estado === 'LISTO_POR_SINCRONIZAR';
+                    @let yaListo = l.estado === 'LISTO' || l.estado === 'ENTREGADO' || syncListo;
+                    <div class="kds-line" [class.done]="yaListo">
+                      <div style="flex:1;">
+                        <div><b>{{l.cantidad}}x</b> <span class="dish-name">{{l.nombre}}</span></div>
+                        @if (l.observaciones) { <div style="font-size:11px; color:var(--gold); font-weight:600;">Nota: {{l.observaciones}}</div> }
+                      </div>
+                      <button
+                        type="button"
+                        class="small-btn"
+                        [class.primary]="!yaListo"
+                        [class.secondary]="yaListo"
+                        [disabled]="yaListo || !l.idDetalle || isKdsBusy(l.idDetalle)"
+                        (click)="markPlatoReady(l, p)">
+                        {{isKdsBusy(l.idDetalle) ? 'Guardando…' : syncListo ? 'Listo (Sync)' : yaListo ? 'Listo' : 'Marcar listo'}}
+                      </button>
+                    </div>
+                  }
+                  @if (p.idPedido > 0 && !pedidoYaListo) {
+                    <button type="button" class="green-btn" style="width:100%;" [disabled]="isKdsBusy(p.idPedido)" (click)="markPedidoReady(p)">
+                      {{isKdsBusy(p.idPedido) ? 'Finalizando…' : 'Marcar todo el pedido listo'}}
+                    </button>
+                  }
+                  @if (p.observaciones) {
+                    <div class="pill warning" style="padding: 7px 10px;">Comanda: {{p.observaciones}}</div>
+                  }
+                </div>
+              </article>
+            } @empty {
+              <div class="panel empty" style="grid-column: 1 / -1;">No hay comandas pendientes en cocina.</div>
+            }
+          </div>
+        }
+
+        <!-- 6. CAJA Y FACTURACIÓN ELECTRÓNICA -->
+        @else if (section() === 'caja') {
+          @for (sol of pendientesEmision(); track sol.idPago) {
+            <div class="banner-live sync">
+              <div class="banner-icon">
+                <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2z"/></svg>
+              </div>
+              <div style="flex:1;">
+                <b>Comprobante pendiente · Pedido #{{sol.idPedido}}</b>
+                <div class="sub" style="margin:0;">Pago #{{sol.idPago}} confirmado.</div>
+              </div>
+              <button type="button" class="primary small-btn" (click)="recuperarComprobantePendiente(sol)" [disabled]="busy()">Recuperar comprobante</button>
+            </div>
+          }
+
+          @if (!cashShift() || cashShift()?.estado !== 'ABIERTO') {
+            @if (cierreInfo(); as c) {
+              <div class="panel" style="border-color: var(--green);">
+                <div class="panel-head"><h3>Turno #{{c.idTurno}} Cerrado</h3><span class="pill good">Arqueo Finalizado</span></div>
+                <div class="totals-box">
