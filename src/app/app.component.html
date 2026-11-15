@@ -851,3 +851,140 @@
               <div class="panel" style="border-color: var(--green);">
                 <div class="panel-head"><h3>Turno #{{c.idTurno}} Cerrado</h3><span class="pill good">Arqueo Finalizado</span></div>
                 <div class="totals-box">
+                  <div class="totals-row"><span>Fondo Inicial:</span><span class="tnum">{{formatSoles(c.montoInicial)}}</span></div>
+                  <div class="totals-row"><span>Efectivo Esperado:</span><span class="tnum">{{formatSoles(c.totalEfectivoEsperado ?? c.montoEsperado)}}</span></div>
+                  <div class="totals-row"><span>Efectivo Real Contado:</span><span class="tnum">{{formatSoles(c.totalEfectivoReal ?? c.montoReal)}}</span></div>
+                  <div class="totals-row grand"><span>Diferencia:</span><span class="tnum">{{formatSoles(c.diferencia)}}</span></div>
+                </div>
+              </div>
+            }
+            <div class="panel narrow">
+              <h3>Turno de Caja No Iniciado</h3>
+              <p class="sub">Ingresa el fondo inicial en efectivo para habilitar los cobros y facturación SUNAT.</p>
+              <label>Fondo Inicial (S/)</label>
+              <input type="number" min="0" step="0.01" [(ngModel)]="initialCash">
+              <div class="button-row">
+                <button type="button" class="secondary small-btn" (click)="initialCash = 100">S/ 100</button>
+                <button type="button" class="secondary small-btn" (click)="initialCash = 150">S/ 150</button>
+                <button type="button" class="secondary small-btn" (click)="initialCash = 300">S/ 300</button>
+              </div>
+              <div class="button-row">
+                <button type="button" class="primary" style="width:100%;" [disabled]="busy() || initialCash < 0" (click)="openCash()">Abrir Turno de Caja</button>
+              </div>
+            </div>
+          } @else {
+            <div class="welcome-card" style="padding: 16px 20px; margin-bottom: 16px;">
+              <div>
+                <p class="eyebrow">TURNO OPERATIVO · {{pendientesCobro().length}} POR COBRAR</p>
+                <h2 style="font-size:18px;">Turno Abierto #{{cashShift().idTurno}} · Fondo {{formatSoles(cashShift().montoInicial)}}</h2>
+                <p>Cajero: {{user()?.nombreCompleto}} ({{cashShift().cajero || cashShift().codigoCajero || user()?.codigoTrabajador}})</p>
+              </div>
+              <button type="button" class="secondary small-btn" (click)="closeCashModalOpen()">Cerrar Turno (Arqueo)</button>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div><h3>Cuentas Pendientes de Cobro ({{pendientesCobro().length}})</h3><p>Selecciona una mesa o busca por número de pedido</p></div>
+                <div class="inline-form">
+                  <input type="number" [(ngModel)]="buscarPedidoCajaId" placeholder="N° pedido" style="width:120px;">
+                  <button type="button" class="secondary small-btn" (click)="cargarPedidoCajaPorId()">Cargar Cuenta</button>
+                </div>
+              </div>
+              <div class="pill-bar">
+                @for (ped of pendientesCobro(); track ped.idPedido) {
+                  <button type="button" class="chip-btn" [class.active]="cajaPedido()?.idPedido === ped.idPedido" (click)="seleccionarPedidoCaja(ped)">
+                    {{ped.codigoMesa}} · {{ped.codigoPedido}} · {{formatCentimos(ped.importeCentimos)}} ({{ped.estado}})
+                  </button>
+                } @empty {
+                  <span class="sub">No hay cuentas pendientes de cobro.</span>
+                }
+              </div>
+            </div>
+
+            @if (cajaPedido(); as pedSel) {
+              <div class="grid-2">
+                <div class="panel">
+                  <div class="panel-head">
+                    <div><h3>{{pedSel.codigoPedido}} · Mesa {{pedSel.codigoMesa}}</h3><p>{{pedSel.lineas.length}} productos</p></div>
+                    <strong style="font-size:20px; font-weight:700; color:var(--wine);" class="tnum">{{formatCentimos(pedSel.importeCentimos)}}</strong>
+                  </div>
+                  @for (l of pedSel.lineas; track $index) {
+                    <div class="totals-row"><span>{{l.cantidad}}x {{l.nombre}}</span><b class="tnum">{{formatCentimos(l.precioCentimos * l.cantidad)}}</b></div>
+                  }
+                  <div class="button-row">
+                    <button type="button" class="secondary small-btn" (click)="descuentoModal.set(pedSel)">Aplicar Descuento</button>
+                    @if (isAdmin) {
+                      <button type="button" class="danger-outline small-btn" (click)="anularModal.set(pedSel)">Anular Pedido</button>
+                    }
+                  </div>
+                  <hr>
+                  <h3>Comprobante &amp; Cliente SUNAT</h3>
+                  <div class="pill-bar" style="margin-top:8px;">
+                    <button type="button" class="chip-btn soft" [class.active]="tipoDocCaja === 'Sin Doc'" (click)="cambiarTipoDocCaja('Sin Doc')">Boleta Sin Doc</button>
+                    <button type="button" class="chip-btn soft" [class.active]="tipoDocCaja === 'DNI'" (click)="cambiarTipoDocCaja('DNI')">DNI (Boleta)</button>
+                    <button type="button" class="chip-btn soft" [class.active]="tipoDocCaja === 'RUC'" (click)="cambiarTipoDocCaja('RUC')">RUC (Factura)</button>
+                  </div>
+                  @if (tipoDocCaja !== 'Sin Doc') {
+                    <label>Número de {{tipoDocCaja}} ({{tipoDocCaja === 'DNI' ? '8' : '11'}} dígitos)</label>
+                    <div class="inline-form">
+                      <input [ngModel]="numDocCaja" (ngModelChange)="onNumDocCajaInput($event)" [placeholder]="tipoDocCaja === 'DNI' ? '8 dígitos' : '11 dígitos'" style="flex:1;">
+                      <button type="button" class="primary small-btn" [disabled]="buscandoCliente() || numDocCaja.length !== (tipoDocCaja === 'DNI' ? 8 : 11)" (click)="buscarClienteSunatCaja()">
+                        {{buscandoCliente() ? 'Buscando…' : 'Validar'}}
+                      </button>
+                    </div>
+                    @if (clienteEncontrado(); as cli) {
+                      <div class="alert success" style="margin-top:10px; display:block;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                          <b>{{cli.razonSocial || cli.nombreCompleto}}</b>
+                          <span class="pill good">{{cli.origenDatos || 'SUNAT'}}</span>
+                        </div>
+                        @if (cli.estadoSunat || cli.condicionSunat) { <div style="font-size:11px;">{{cli.estadoSunat}} · {{cli.condicionSunat}}</div> }
+                        @if (cli.direccion) { <div style="font-size:11px;">{{cli.direccion}}</div> }
+                      </div>
+                    } @else if (clienteAviso()) {
+                      <div class="info-strip warning-strip">{{clienteAviso()}}</div>
+                    }
+                    <label>{{tipoDocCaja === 'RUC' ? 'Razón Social *' : 'Nombre Completo'}}</label>
+                    <input [(ngModel)]="razonSocialCaja" placeholder="Nombre o razón social">
+                    @if (tipoDocCaja === 'RUC') {
+                      <label>Dirección Fiscal *</label>
+                      <input [(ngModel)]="direccionCaja" placeholder="Dirección completa para Factura">
+                    }
+                    <div class="button-row">
+                      <button type="button" class="secondary small-btn" [disabled]="!numDocCaja || !razonSocialCaja" (click)="guardarClienteCajaSilencioso()">Guardar cliente</button>
+                    </div>
+                  }
+                </div>
+
+                <div class="panel">
+                  <h3>Método de Pago</h3>
+                  <div class="pill-bar" style="margin-top:8px;">
+                    @for (m of ['Efectivo', 'Yape', 'Plin', 'Tarjeta', 'Mixto']; track m) {
+                      <button type="button" class="chip-btn" [class.active]="metodoPago === m" (click)="metodoPago = $any(m)">{{m}}</button>
+                    }
+                  </div>
+
+                  @if (metodoPago === 'Efectivo') {
+                    <div class="pill-bar">
+                      @for (pr of ['Exacto', '50', '100', '200']; track pr) {
+                        <button type="button" class="secondary small-btn" (click)="setPresetEfectivo(pr)">{{pr === 'Exacto' ? 'Exacto' : 'S/ ' + pr}}</button>
+                      }
+                    </div>
+                    <label>Efectivo Recibido (S/)</label>
+                    <input type="number" step="0.01" [(ngModel)]="efectivoRecibido" placeholder="0.00">
+                    <div class="alert success" style="margin-top:12px;">
+                      <b>Vuelto a Entregar:</b>
+                      <strong style="font-size:18px;" class="tnum">{{formatSoles(vueltoEfectivo)}}</strong>
+                    </div>
+                  } @else if (metodoPago === 'Yape' || metodoPago === 'Plin') {
+                    <div class="qr-box">
+                      <b>Cobro Digital {{metodoPago}} · Wendy's Food</b>
+                    </div>
+                    <label>N° de operación {{metodoPago}}</label>
+                    <div class="inline-form">
+                      <input [(ngModel)]="numOperacionDigital" placeholder="Ej. 684921" style="flex:1;">
+                      <button type="button" class="secondary small-btn" (click)="generarRefUnica('digital')">Generar Ref</button>
+                    </div>
+                  } @else if (metodoPago === 'Tarjeta') {
+                    <div class="button-row" style="margin-top:0;">
+                      <button type="button" class="secondary small-btn" (click)="setPresetTarjeta('visa')">Visa Demo</button>

@@ -413,3 +413,92 @@ input:focus, select:focus, textarea:focus {
 .drawer-group-btn {
   width: 100%;
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 2px;
+  transition: 0.12s;
+}
+.drawer-group-btn:hover { color: var(--ink); background: var(--surface-low); }
+
+.nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: transparent;
+  color: var(--muted);
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+  margin: 2px 0;
+  font-weight: 500;
+  font-size: 13px;
+  position: relative;
+  transition: 0.12s;
+}
+.nav-item:hover { background: var(--surface-low); color: var(--ink); }
+.nav-item.active {
+  background: var(--wine-soft);
+  color: var(--wine);
+  font-weight: 600;
+  border: 1px solid var(--wine-border);
+}
+.nav-badge {
+  margin-left: auto;
+  background: var(--surface-high);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  font-variant-numeric: tabular-nums;
+}
+.nav-item.active .nav-badge { background: var(--wine); color: #fff; border-color: var(--wine); }
+[data-theme='dark'] .nav-item.active .nav-badge { color: #121015; }
+
+.drawer-footer {
+  border-top: 1px solid var(--line);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+}
+
+/* --- CONTENIDO Y SUPERFICIES VERCEL --- */
+.content { padding: 24px 28px 48px; max-width: 1460px; width: 100%; margin: 0 auto; }
+.page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.page-heading h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.025em; margin: 2px 0 3px; }
+.page-heading .sub { margin: 0; font-size: 13px; }
+.heading-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.welcome-card {
+  background: var(--surface);
+  border: 1px solid var(--wine-border);
+  border-left: 3px solid var(--wine);
+  border-radius: 10px;
+  padding: 18px 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow);
+}
