@@ -160,3 +160,115 @@ export class RealtimeNotificationsService {
     const nuevosIds = new Set(pedidos.map(p => p.idPedido));
     const entrantes = pedidos.filter(p => !this.idsCocina.has(p.idPedido) && !this.idsNotificadosCocina.has(p.idPedido));
     if (this.cocinaIniciada && puedeCocina && entrantes.length > 0) {
+      entrantes.forEach(p => {
+        this.idsNotificadosCocina.add(p.idPedido);
+        const resumen = p.lineas.map(l => `${l.cantidad}x ${l.nombre}`).join(', ') || 'Nueva comanda recibida';
+        this.notifyBrowser(
+          `Nuevo pedido en Cocina · Mesa ${p.codigoMesa}`,
+          `${p.codigoPedido} (${p.codigoMozo || 'Mozo'}) · ${resumen}`,
+          `cocina-${p.idPedido}`,
+          onClickTarget
+        );
+      });
+      const primero = entrantes[0];
+      const detalle = primero.lineas.map(l => `${l.cantidad}x ${l.nombre}`).join(', ');
+      this.playKitchenBell();
+      this.showCocinaBanner({
+        tipo: 'COCINA',
+        pedido: primero,
+        titulo: '¡NUEVA COMANDA RECIBIDA!',
+        subtitulo: `Mesa ${primero.codigoMesa} (${primero.codigoPedido}) · ${primero.lineas.length} platos`,
+        detalle
+      });
+    }
+    this.idsCocina = nuevosIds;
+    this.cocinaIniciada = true;
+  }
+
+  evaluarPedidosSalon(pedidosSalon: Pedido[], puedeMesas: boolean, onClickTarget?: () => void): void {
+    const actuales = new Map<number, string>();
+    pedidosSalon.forEach(p => actuales.set(p.idPedido, p.estado));
+    if (this.salonIniciado && puedeMesas) {
+      const recienListos = pedidosSalon.filter(
+        p => p.estado === 'LISTO' && this.estadosSalonPrevios.get(p.idPedido) !== 'LISTO' && !this.idsListosNotificados.has(p.idPedido)
+      );
+      if (recienListos.length > 0) {
+        recienListos.forEach(p => {
+          this.idsListosNotificados.add(p.idPedido);
+          const resumen = p.lineas.map(l => `${l.cantidad}x ${l.nombre}`).join(', ') || 'Platos listos para llevar';
+          this.notifyBrowser(
+            `Pedido LISTO · Mesa ${p.codigoMesa}`,
+            `${p.codigoPedido} (${p.codigoMozo || 'Salón'}) · ${resumen}`,
+            `listo-${p.idPedido}`,
+            onClickTarget
+          );
+        });
+        const primero = recienListos[0];
+        const detalle = primero.lineas.map(l => `${l.cantidad}x ${l.nombre}`).join(', ');
+        this.playReadyBell();
+        this.showWaiterBanner({
+          tipo: 'LISTO',
+          pedido: primero,
+          titulo: '¡PEDIDO LISTO PARA SERVIR!',
+          subtitulo: `Mesa ${primero.codigoMesa} (${primero.codigoPedido}) · Ya puedes llevar los platos`,
+          detalle
+        });
+      }
+    }
+    this.estadosSalonPrevios = actuales;
+    this.salonIniciado = true;
+  }
+
+  testNotifications(): void {
+    this.requestBrowserPermission();
+    this.playReadyBell();
+    this.notifyBrowser(
+      "Wendy's Food POS · Prueba de Notificación",
+      'Alertas sonoras y emergentes activas para Cocina y Mozo en tiempo real.',
+      'test-pos'
+    );
+  }
+
+  private showCocinaBanner(banner: BannerNotificacion): void {
+    if (this.bannerCocinaTimer) clearTimeout(this.bannerCocinaTimer);
+    this.cocinaBanner.set(banner);
+    this.bannerCocinaTimer = window.setTimeout(() => this.cocinaBanner.set(null), 9000);
+  }
+
+  private showWaiterBanner(banner: BannerNotificacion): void {
+    if (this.bannerWaiterTimer) clearTimeout(this.bannerWaiterTimer);
+    this.waiterBanner.set(banner);
+    this.bannerWaiterTimer = window.setTimeout(() => this.waiterBanner.set(null), 9000);
+  }
+
+  dismissCocinaBanner(): void {
+    if (this.bannerCocinaTimer) clearTimeout(this.bannerCocinaTimer);
+    this.cocinaBanner.set(null);
+  }
+
+  dismissWaiterBanner(): void {
+    if (this.bannerWaiterTimer) clearTimeout(this.bannerWaiterTimer);
+    this.waiterBanner.set(null);
+  }
+
+  private notifyBrowser(title: string, body: string, tag: string, onClick?: () => void): void {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    try {
+      const notif = new Notification(title, { body, tag, silent: false });
+      notif.onclick = () => {
+        window.focus();
+        onClick?.();
+        notif.close();
+      };
+    } catch {
+      // Browser notifications not permitted in insecure/headless context
+    }
+  }
+
+  playKitchenBell(): void {
+    if (!this.soundEnabled()) return;
+    this.playNotes([
+      { freq: 783.99, delay: 0, dur: 0.22, gain: 0.25 },
+      { freq: 1046.5, delay: 0.16, dur: 0.38, gain: 0.3 }
+    ]);
+  }
