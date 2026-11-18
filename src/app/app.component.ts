@@ -1772,3 +1772,225 @@ export class AppComponent implements OnDestroy {
   }
 
   setPresetEfectivo(preset: string): void {
+    const ped = this.cajaPedido();
+    if (!ped) return;
+    this.efectivoRecibido = preset === 'Exacto' ? ped.importeTotal.toFixed(2) : preset;
+  }
+
+  generarRefUnica(destino: 'digital' | 'mixto'): void {
+    const ref = String((Date.now() % 90000000) + 10000000);
+    if (destino === 'digital') this.numOperacionDigital = ref;
+    else this.mixtoNumOp = ref;
+  }
+
+  setPresetTarjeta(tipo: 'visa' | 'mc'): void {
+    if (tipo === 'visa') {
+      this.cardTest.numeroTarjeta = '4532 0151 1283 0366';
+      this.cardTest.titular = 'RANDY HUAMAN';
+    } else {
+      this.cardTest.numeroTarjeta = '5412 7512 3412 3456';
+      this.cardTest.titular = 'EMANUEL JANAMPA';
+    }
+    this.transaccionTarjeta.set(null);
+  }
+
+  simulateCard(): void {
+    const payload = {
+      numeroTarjeta: String(this.cardTest.numeroTarjeta || '').replace(/[\s-]/g, ''),
+      mesVencimiento: Number(this.cardTest.mesVencimiento),
+      anioVencimiento: Number(this.cardTest.anioVencimiento),
+      cvv: String(this.cardTest.cvv || '').trim(),
+      titular: String(this.cardTest.titular || '').trim().toUpperCase()
+    };
+    this.call(
+      this.api.post<any>('/api/v1/caja/simulador-tarjeta', payload),
+      r => {
+        if (!r?.aprobado && !r?.aprobada) {
+          this.transaccionTarjeta.set(null);
+          this.error.set(r?.mensaje || 'Transacción rechazada.');
+          return;
+        }
+        this.transaccionTarjeta.set(r);
+        this.numOperacionDigital = r.numeroOperacion || '';
+      },
+      'Tarjeta aprobada en Simulador POS.'
+    );
+  }
+
+  dividirMixto5050(): void {
+    const ped = this.cajaPedido();
+    if (!ped) return;
+    const halfCent = Math.floor(ped.importeCentimos / 2);
+    const restCent = ped.importeCentimos - halfCent;
+    this.mixtoEfectivo = (halfCent / 100).toFixed(2);
+    this.mixtoDigital = (restCent / 100).toFixed(2);
+    if (!this.mixtoNumOp) this.generarRefUnica('mixto');
+  }
+
+  onMixtoEfectivoChange(val: string): void {
+    this.mixtoEfectivo = val;
+    const ped = this.cajaPedido();
+    const d = toNumber(val, -1);
+    if (ped && d >= 0 && d <= ped.importeTotal) {
+      this.mixtoDigital = (ped.importeTotal - d).toFixed(2);
+    }
+  }
+
+  get diferenciaMixto(): number {
+    const ped = this.cajaPedido();
+    if (!ped) return 0;
+    return ped.importeTotal - (toNumber(this.mixtoEfectivo, 0) + toNumber(this.mixtoDigital, 0));
+  }
+
+  get mixtoCuadreOk(): boolean {
+    const ped = this.cajaPedido();
+    if (!ped) return false;
+    return Math.abs(this.diferenciaMixto) < 0.05;
+  }
+
+  get docCajaValido(): boolean {
+    if (this.tipoDocCaja === 'RUC') {
+      return this.numDocCaja.length === 11 && !!this.razonSocialCaja.trim() && !!this.direccionCaja.trim();
+    }
+    if (this.tipoDocCaja === 'DNI') {
+      return this.numDocCaja.length === 8 && !!this.razonSocialCaja.trim();
+    }
+    return true;
+  }
+
+  get pagoCajaValido(): boolean {
+    const ped = this.cajaPedido();
+    if (!ped) return false;
+    if (this.metodoPago === 'Efectivo') return toNumber(this.efectivoRecibido, 0) >= ped.importeTotal;
+    if (this.metodoPago === 'Yape' || this.metodoPago === 'Plin') return !!this.numOperacionDigital.trim();
+    if (this.metodoPago === 'Tarjeta') return !!(this.transaccionTarjeta()?.aprobado || this.transaccionTarjeta()?.aprobada);
+    return this.mixtoCuadreOk && (toNumber(this.mixtoDigital, 0) <= 0 || !!this.mixtoNumOp.trim());
+  }
+
+  get faltanteCobroCaja(): string {
+    const ped = this.cajaPedido();
+    if (!ped) return 'Selecciona una cuenta pendiente.';
+    if (this.tipoDocCaja === 'RUC' && (this.numDocCaja.length !== 11 || !this.razonSocialCaja.trim() || !this.direccionCaja.trim())) {
+      return 'Completa RUC (11 dígitos), Razón Social y Dirección Fiscal.';
+    }
+    if (this.tipoDocCaja === 'DNI' && (this.numDocCaja.length !== 8 || !this.razonSocialCaja.trim())) {
+      return 'Completa los 8 dígitos del DNI y el Nombre Completo (o elige Boleta Sin Doc).';
+    }
+    if (this.metodoPago === 'Efectivo' && toNumber(this.efectivoRecibido, 0) < ped.importeTotal) {
+      return `El efectivo recibido debe ser al menos ${dinero(ped.importeCentimos)}.`;
+    }
+    if ((this.metodoPago === 'Yape' || this.metodoPago === 'Plin') && !this.numOperacionDigital.trim()) {
+      return `Ingresa o genera el N° de operación ${this.metodoPago}.`;
+    }
+    if (this.metodoPago === 'Tarjeta' && !(this.transaccionTarjeta()?.aprobado || this.transaccionTarjeta()?.aprobada)) {
+      return 'Primero valida la tarjeta en el terminal POS.';
+    }
+    if (this.metodoPago === 'Mixto') {
+      if (!this.mixtoCuadreOk) return 'Ajusta los montos de Efectivo y Digital para cubrir el 100%.';
+      if (toNumber(this.mixtoDigital, 0) > 0 && !this.mixtoNumOp.trim()) return `Ingresa el N° de operación ${this.mixtoMetodo}.`;
+    }
+    return '';
+  }
+
+  private ultimosCuatroParaMetodo(op: string, isTarjeta = false): string {
+    if (isTarjeta) {
+      const fromCard = String(this.transaccionTarjeta()?.ultimosCuatroDigitos || '').replace(/\D/g, '');
+      if (fromCard.length === 4) return fromCard;
+    }
+    const digits = String(op || '').replace(/\D/g, '');
+    return (digits.slice(-4) || '0000').padStart(4, '0');
+  }
+
+  cobrarYEmitir(): void {
+    this.clearAlerts();
+    const turno = this.cashShift();
+    const ped = this.cajaPedido();
+    if (!turno) { this.error.set('Debes abrir un turno de caja primero.'); return; }
+    if (!ped || ped.idPedido <= 0) { this.error.set('Selecciona una comanda sincronizada antes de cobrar.'); return; }
+    const falta = this.faltanteCobroCaja;
+    if (falta) { this.error.set(falta); return; }
+
+    const metParam = this.metodoPago.toUpperCase();
+    const key = `WEB-PAGO-${ped.idPedido}-${turno.idTurno}`;
+    const efecRec = toNumber(this.efectivoRecibido, ped.importeTotal);
+    const opDig = this.metodoPago === 'Tarjeta' ? String(this.transaccionTarjeta()?.numeroOperacion || '') : this.numOperacionDigital.trim();
+    const ult4 = this.ultimosCuatroParaMetodo(opDig, this.metodoPago === 'Tarjeta');
+    const ult4Mix = this.ultimosCuatroParaMetodo(this.mixtoNumOp, false);
+    const partesMix = [
+      ...(toNumber(this.mixtoEfectivo, 0) > 0 ? [{ metodo: 'EFECTIVO', importe: toNumber(this.mixtoEfectivo, 0) }] : []),
+      ...(toNumber(this.mixtoDigital, 0) > 0
+        ? [{
+            metodo: this.mixtoMetodo.toUpperCase(),
+            importe: toNumber(this.mixtoDigital, 0),
+            numeroOperacion: this.mixtoNumOp.trim(),
+            ultimosCuatroDigitos: ult4Mix
+          }]
+        : [])
+    ];
+
+    const payReq =
+      metParam === 'EFECTIVO'
+        ? this.api.post<any>('/api/v1/caja/cobrar', { idPedido: ped.idPedido, importeRecibido: efecRec, idempotencia: key, idTurnoCaja: turno.idTurno, importeTotal: ped.importeTotal })
+        : metParam === 'MIXTO'
+          ? this.api.post<any>('/api/v1/caja/cobrar-mixto', { idPedido: ped.idPedido, idempotencia: key, idTurnoCaja: turno.idTurno, partes: partesMix })
+          : this.api.post<any>('/api/v1/caja/cobrar-digital', { idPedido: ped.idPedido, metodo: metParam, numeroOperacion: opDig, ultimosCuatroDigitos: ult4, idempotencia: key, idTurnoCaja: turno.idTurno, importeTotal: ped.importeTotal });
+
+    this.busy.set(true);
+    payReq.subscribe({
+      next: pago => {
+        this.liberarMesaLocal(ped.idPedido, ped.idMesa);
+        const tipoComp = this.tipoDocCaja === 'RUC' ? 'FACTURA' : 'BOLETA';
+        const nomClean = this.razonSocialCaja.trim();
+        const numClean = this.numDocCaja.trim();
+        const modalidad =
+          tipoComp === 'FACTURA' && nomClean ? 'MANUAL'
+            : tipoComp === 'FACTURA' ? 'RUC'
+              : this.tipoDocCaja === 'Sin Doc' || (!numClean && !nomClean) ? 'SIN_DATOS'
+                : nomClean ? 'MANUAL'
+                  : this.tipoDocCaja;
+
+        const reqComp: SolicitudEmitirComprobante = {
+          idPedido: ped.idPedido,
+          idPago: Number(pago.idPago),
+          modalidad,
+          tipoComprobante: tipoComp,
+          tipoDocumento: modalidad === 'SIN_DATOS' || !numClean ? null : this.tipoDocCaja,
+          numeroDocumento: numClean || null,
+          nombreCompleto: nomClean || null,
+          direccion: this.direccionCaja.trim() || null,
+          correo: this.correoCaja.trim() || null,
+          telefono: this.telefonoWhatsApp.trim() || null
+        };
+        this.guardarEmisionPendiente(reqComp);
+        this.api.post<any>('/api/v1/comprobantes/emitir', reqComp).subscribe({
+          next: cpe => {
+            const norm = normalizeComprobante(cpe);
+            this.actualizarEmisionPendiente(reqComp, norm);
+            this.comprobanteEmitido.set(norm);
+            this.busy.set(false);
+            this.success.set(`Cobro #${pago.idPago} y comprobante ${norm.numeroFinal} emitidos.`);
+            if (this.enviarWhatsAppCheck && this.telefonoWhatsApp.trim()) {
+              this.enviarWhatsAppTicket(ped.idPedido, this.telefonoWhatsApp.trim());
+            }
+            this.loadCash();
+          },
+          error: eCpe => {
+            this.busy.set(false);
+            this.success.set(`Pago #${pago.idPago} registrado. Comprobante pendiente: ${extractErrorMessage(eCpe, '')}`);
+            this.loadCash();
+          }
+        });
+      },
+      error: e => {
+        this.busy.set(false);
+        if (esErrorConexion(e)) {
+          const acc: AccionPendienteSync = {
+            idLocal: `sync-${key}`,
+            tipo: 'COBRAR_PEDIDO',
+            llaveIdempotencia: key,
+            descripcion: `Cobro ${ped.codigoMesa} (${metParam} S/ ${ped.importeTotal.toFixed(2)})`,
+            idMesa: ped.idMesa,
+            codigoMesa: ped.codigoMesa,
+            idPedido: ped.idPedido,
+            idTurnoCaja: turno.idTurno,
+            metodoPago: metParam,

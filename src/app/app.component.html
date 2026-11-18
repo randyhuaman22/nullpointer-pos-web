@@ -988,3 +988,122 @@
                   } @else if (metodoPago === 'Tarjeta') {
                     <div class="button-row" style="margin-top:0;">
                       <button type="button" class="secondary small-btn" (click)="setPresetTarjeta('visa')">Visa Demo</button>
+                      <button type="button" class="secondary small-btn" (click)="setPresetTarjeta('mc')">Mastercard Demo</button>
+                    </div>
+                    <label>Número de Tarjeta</label>
+                    <input [(ngModel)]="cardTest.numeroTarjeta">
+                    <div class="grid-2" style="grid-template-columns: repeat(3, 1fr);">
+                      <div><label>Mes</label><input type="number" [(ngModel)]="cardTest.mesVencimiento"></div>
+                      <div><label>Año</label><input type="number" [(ngModel)]="cardTest.anioVencimiento"></div>
+                      <div><label>CVV</label><input [(ngModel)]="cardTest.cvv" maxlength="4"></div>
+                    </div>
+                    <label>Titular</label>
+                    <input [(ngModel)]="cardTest.titular">
+                    <div class="button-row">
+                      <button type="button" class="secondary" style="width:100%;" (click)="simulateCard()" [disabled]="busy()">Validar tarjeta en POS ({{formatCentimos(pedSel.importeCentimos)}})</button>
+                    </div>
+                    @if (transaccionTarjeta(); as trx) {
+                      <div class="alert success" style="margin-top:10px; display:block;">
+                        <b>OPERACIÓN APROBADA ({{trx.marca || 'TARJETA'}})</b>
+                        <div style="font-size:11px;">Autorización: {{trx.codigoAutorizacion}} · Ref: {{trx.numeroOperacion}} · **** {{trx.ultimosCuatroDigitos}}</div>
+                      </div>
+                    }
+                  } @else {
+                    <div class="pill-bar">
+                      <button type="button" class="chip-btn soft" [class.active]="mixtoMetodo === 'Yape'" (click)="mixtoMetodo = 'Yape'">Yape</button>
+                      <button type="button" class="chip-btn soft" [class.active]="mixtoMetodo === 'Plin'" (click)="mixtoMetodo = 'Plin'">Plin</button>
+                      <button type="button" class="secondary small-btn" (click)="dividirMixto5050()">Dividir 50% / 50%</button>
+                    </div>
+                    <label>Parte 1: Efectivo (S/)</label>
+                    <input type="number" step="0.01" [ngModel]="mixtoEfectivo" (ngModelChange)="onMixtoEfectivoChange($event)">
+                    <label>Parte 2: {{mixtoMetodo}} (S/)</label>
+                    <input type="number" step="0.01" [(ngModel)]="mixtoDigital">
+                    <label>N° Operación {{mixtoMetodo}}</label>
+                    <div class="inline-form">
+                      <input [(ngModel)]="mixtoNumOp" placeholder="Ej. 839201" style="flex:1;">
+                      <button type="button" class="secondary small-btn" (click)="generarRefUnica('mixto')">Generar Ref</button>
+                    </div>
+                    <div class="alert" [class.success]="mixtoCuadreOk" [class.error]="!mixtoCuadreOk" style="margin-top:10px;">
+                      <b>{{mixtoCuadreOk ? 'Cuadre Exacto: 100% Cubierto' : 'Diferencia Pendiente:'}}</b>
+                      <b class="tnum">{{mixtoCuadreOk ? formatCentimos(pedSel.importeCentimos) : formatSoles(diferenciaMixto)}}</b>
+                    </div>
+                  }
+
+                  <hr>
+                  <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin: 0 0 8px;">
+                    <input type="checkbox" [(ngModel)]="enviarWhatsAppCheck" style="width:auto;"> Enviar comprobante PDF por WhatsApp
+                  </label>
+                  @if (enviarWhatsAppCheck) {
+                    <input [(ngModel)]="telefonoWhatsApp" placeholder="987654321" maxlength="15">
+                  }
+
+                  @if (faltanteCobroCaja) {
+                    <div class="info-strip warning-strip" style="margin-top:12px;">
+                      <b>Antes de cobrar:</b><span>{{faltanteCobroCaja}}</span>
+                    </div>
+                  }
+
+                  <div class="button-row" style="margin-top:14px;">
+                    <button type="button" class="primary" style="width:100%; padding:12px;" [disabled]="busy()" (click)="cobrarYEmitir()">
+                      {{tipoDocCaja === 'RUC' ? 'Cobrar y generar Factura' : 'Cobrar y generar Boleta'}} ({{formatCentimos(pedSel.importeCentimos)}})
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          }
+        }
+
+        <!-- 7. COMPROBANTES STANDALONE -->
+        @else if (section() === 'comprobantes') {
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Datos del comprobante</h3>
+              <p class="sub">Validación, búsqueda de cliente, PDF de muestra y emisión manual SUNAT Beta.</p>
+              <label>ID de pedido</label><input type="number" [(ngModel)]="comprobante.idPedido">
+              <label>ID de pago</label><input type="number" [(ngModel)]="comprobante.idPago">
+              <label>Tipo</label><select [(ngModel)]="comprobante.tipoComprobante"><option>BOLETA</option><option>FACTURA</option></select>
+              <label>Modalidad</label><select [(ngModel)]="comprobante.modalidad"><option>SIN_DATOS</option><option>MANUAL</option><option>DNI</option><option>RUC</option></select>
+              <label>Tipo Documento</label><select [(ngModel)]="comprobante.tipoDocumento"><option>DNI</option><option>RUC</option></select>
+              <label>Número Documento</label><input [(ngModel)]="comprobante.numeroDocumento">
+              <label>Nombre / Razón social</label><input [(ngModel)]="comprobante.nombreCompleto">
+              <label>Dirección</label><input [(ngModel)]="comprobante.direccion">
+              <div class="button-row">
+                <button type="button" class="secondary small-btn" (click)="searchLocalClient()">Buscar cliente</button>
+                <button type="button" class="secondary small-btn" (click)="saveLocalClient()">Guardar cliente</button>
+                <button type="button" class="secondary small-btn" (click)="validateCustomer()">Validar datos</button>
+                <button type="button" class="secondary small-btn" (click)="demoInvoicePdf()">PDF de muestra</button>
+                <button type="button" class="primary small-btn" (click)="emitInvoice()">Emitir SUNAT</button>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Consulta y documentos</h3>
+              <button type="button" class="secondary" (click)="findInvoiceByPayment()">Buscar por ID de pago</button>
+              @if (invoiceResult(); as ir) {
+                <div class="totals-box" style="margin-top:14px;">
+                  @if (ir.numeroFinal || ir.idComprobante) {
+                    <div class="totals-row">
+                      <b>{{ir.numeroFinal || ('Comprobante #' + ir.idComprobante)}}</b>
+                      <span class="pill" [class.good]="ir.estadoFinal === 'ACEPTADO'" [class.bad]="ir.estadoFinal === 'RECHAZADO'" [class.warning]="ir.estadoFinal !== 'ACEPTADO' && ir.estadoFinal !== 'RECHAZADO'">{{ir.estadoFinal || ir.estado || 'CONSULTADO'}}</span>
+                    </div>
+                    <div class="totals-row"><span>Tipo:</span><b>{{ir.tipoComprobante || 'BOLETA'}}</b></div>
+                    @if (ir.receptorFinal || ir.nombreCompleto || ir.razonSocial) {
+                      <div class="totals-row"><span>Cliente:</span><b>{{ir.receptorFinal || ir.nombreCompleto || ir.razonSocial}}</b></div>
+                    }
+                    @if (ir.descripcionFinal || ir.mensaje) {
+                      <div class="totals-row"><span>Detalle:</span><span>{{ir.descripcionFinal || ir.mensaje}}</span></div>
+                    }
+                    @if (ir.totalImporte) {
+                      <div class="totals-row grand"><span>Total:</span><span class="tnum">{{formatSoles(ir.totalImporte)}}</span></div>
+                    }
+                    <div class="button-row">
+                      @if (ir.idComprobante) {
+                        <button type="button" class="primary small-btn" (click)="abrirPdfComprobante(ir.idComprobante, ir.numeroFinal || '', false)">Ver PDF 80mm</button>
+                        <button type="button" class="secondary small-btn" (click)="abrirPdfComprobante(ir.idComprobante, ir.numeroFinal || '', true)">Descargar PDF</button>
+                        <button type="button" class="secondary small-btn" (click)="downloadInvoiceXml(ir.idComprobante, ir.numeroFinal || '')">Descargar XML</button>
+                        <button type="button" class="secondary small-btn" (click)="reenviarSunatModal(ir.idComprobante)">Reenviar SUNAT</button>
+                      }
+                    </div>
+                  } @else {
+                    <div class="totals-row"><b>Resultado de consulta</b><span class="pill good">{{ir.estado || ir.origenDatos || 'OK'}}</span></div>
+                    @if (ir.nombreCompleto || ir.razonSocial) { <div class="totals-row"><span>Nombre / Razón social:</span><b>{{ir.nombreCompleto || ir.razonSocial}}</b></div> }
