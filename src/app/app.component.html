@@ -1107,3 +1107,123 @@
                   } @else {
                     <div class="totals-row"><b>Resultado de consulta</b><span class="pill good">{{ir.estado || ir.origenDatos || 'OK'}}</span></div>
                     @if (ir.nombreCompleto || ir.razonSocial) { <div class="totals-row"><span>Nombre / Razón social:</span><b>{{ir.nombreCompleto || ir.razonSocial}}</b></div> }
+                    @if (ir.direccion) { <div class="totals-row"><span>Dirección:</span><span>{{ir.direccion}}</span></div> }
+                    @if (ir.mensaje || ir.detalle) { <div class="totals-row"><span>Mensaje:</span><span>{{ir.mensaje || ir.detalle}}</span></div> }
+                  }
+                </div>
+              }
+              <hr>
+              <h3>Ticket por WhatsApp</h3>
+              <label>ID de pedido</label><input type="number" [(ngModel)]="whatsapp.idPedido">
+              <label>Teléfono</label><input [(ngModel)]="whatsapp.telefono" placeholder="999888777">
+              <div class="button-row">
+                <button type="button" class="secondary small-btn" (click)="enviarWhatsAppTicket(whatsapp.idPedido, whatsapp.telefono)">Enviar PDF por WhatsApp</button>
+                <button type="button" class="secondary small-btn" (click)="retryWhatsAppTicket()">Reintentar</button>
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- 8. PRODUCTOS / CATEGORÍAS / ESTACIONES -->
+        @else if (section() === 'menu') {
+          <div class="panel">
+            <div class="filters">
+              <div><label>Área</label><select [(ngModel)]="area" (change)="loadSection()">@for (a of areas; track a.code) { <option [value]="a.code">{{a.label}}</option> }</select></div>
+              <div class="searchbox">
+                <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input [(ngModel)]="search" placeholder="Buscar producto…">
+              </div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>PRODUCTO</th><th>PRECIO</th><th>CATEGORÍA</th><th>DISPONIBLE</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody>
+              @for (r of filtered; track r.idProducto) {
+                <tr>
+                  <td>{{r.codigoProducto || '—'}}</td>
+                  <td><b>{{r.nombre}}</b><small class="cell-sub">{{r.descripcion}}</small></td>
+                  <td class="tnum">{{formatCentimos(r.precioCentimos)}}</td>
+                  <td>{{r.categoria}}</td>
+                  <td><span class="pill" [class.good]="r.disponible" [class.bad]="!r.disponible">{{r.disponible ? 'Sí' : 'Agotado'}}</span></td>
+                  <td>{{r.activo === false ? 'Inactivo' : 'Activo'}}</td>
+                  <td><div class="row-actions">
+                    @if (isAdmin) { <button type="button" class="icon-btn" (click)="openEdit(r)">Editar</button><button type="button" class="icon-btn" (click)="toggleActive(r)">Estado</button> }
+                    @if (isAdmin || role === 'COCINERO') { <button type="button" class="icon-btn" (click)="toggleDisponibilidadProducto(r)">Disponibilidad</button> }
+                  </div></td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="empty">No hay productos.</td></tr> }
+            </tbody></table></div>
+          </div>
+
+          @if (isAdmin) {
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Opciones personalizables del producto</h3>
+                  <p>Agrega grupos visuales de presas, guarniciones o tamaños para que el mozo elija al tomar el pedido.</p>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="secondary small-btn" (click)="addOptionGroup()">+ Nuevo grupo</button>
+                  <button type="button" class="primary small-btn" [disabled]="busy() || !optionsProductId" (click)="saveOptions()">Guardar opciones</button>
+                </div>
+              </div>
+              <div class="inline-form">
+                <select [(ngModel)]="optionsProductId" style="min-width: 260px;">
+                  @for (p of productosTodos(); track p.idProducto) { <option [ngValue]="p.idProducto">#{{p.idProducto}} {{p.nombre}}</option> }
+                </select>
+                <button type="button" class="secondary small-btn" [disabled]="busy() || !optionsProductId" (click)="loadOptions()">Cargar opciones del plato</button>
+              </div>
+
+              @for (grp of optionGroups; track $index; let gi = $index) {
+                <div class="option-group-card">
+                  <div class="grid-2" style="grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: 10px; align-items: end;">
+                    <div><label>Nombre del grupo</label><input [(ngModel)]="grp.nombre" placeholder="Ej. Elige presa"></div>
+                    <div><label>Mínimo</label><input type="number" min="0" [(ngModel)]="grp.seleccionMinima"></div>
+                    <div><label>Máximo</label><input type="number" min="1" [(ngModel)]="grp.seleccionMaxima"></div>
+                    <label style="display:flex; align-items:center; gap:6px; margin:0 0 10px;">
+                      <input type="checkbox" [(ngModel)]="grp.obligatorio" style="width:auto;"> Obligatorio
+                    </label>
+                    <button type="button" class="danger-outline small-btn" (click)="removeOptionGroup(gi)" style="margin-bottom:2px;">Eliminar</button>
+                  </div>
+                  <div style="margin-top:10px;">
+                    @for (op of grp.opciones; track $index; let oi = $index) {
+                      <div class="inline-form" style="margin-top:8px;">
+                        <input [(ngModel)]="op.nombre" placeholder="Ej. Pecho, Pierna, Papas" style="flex:2; min-width:180px;">
+                        <input type="number" min="0" step="0.50" [(ngModel)]="op.precioAdicional" placeholder="Extra S/" style="width:120px;">
+                        <button type="button" class="icon-btn danger-btn small-btn" (click)="removeOptionChoice(gi, oi)">Quitar</button>
+                      </div>
+                    }
+                    <button type="button" class="secondary small-btn" style="margin-top:8px;" (click)="addOptionChoice(gi)">+ Agregar alternativa</button>
+                  </div>
+                </div>
+              } @empty {
+                <div class="info-strip" style="margin-top:12px;">Selecciona un plato y presiona <b>Cargar opciones del plato</b> o agrega un nuevo grupo.</div>
+              }
+            </div>
+          }
+        } @else if (section() === 'categorias') {
+          <div class="panel">
+            <div class="filters">
+              <div><label>Área</label><select [(ngModel)]="area" (change)="loadSection()">@for (a of areas; track a.code) { <option [value]="a.code">{{a.label}}</option> }</select></div>
+              <div class="searchbox"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input [(ngModel)]="search" placeholder="Buscar categoría…"></div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>NOMBRE</th><th>ÁREA</th><th>DESCRIPCIÓN</th><th>ACTIVA</th><th>ACCIONES</th></tr></thead><tbody>
+              @for (r of filtered; track $index) {
+                <tr><td><b>{{r.nombre}}</b></td><td>{{r.areaNegocio}}</td><td>{{r.descripcion || '—'}}</td><td>{{r.activo === false ? 'No' : 'Sí'}}</td><td><div class="row-actions"><button type="button" class="icon-btn" (click)="openEdit(r)">Editar</button><button type="button" class="icon-btn" (click)="toggleActive(r)">Estado</button></div></td></tr>
+              } @empty { <tr><td colspan="5" class="empty">No hay categorías.</td></tr> }
+            </tbody></table></div>
+          </div>
+        } @else if (section() === 'estaciones') {
+          <div class="panel">
+            <div class="table-wrap"><table><thead><tr><th>ID</th><th>NOMBRE</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody>
+              @for (r of filtered; track $index) {
+                <tr><td>{{r.idEstacion || r.id}}</td><td><b>{{r.nombre}}</b></td><td>{{r.activo === false ? 'Inactiva' : 'Activa'}}</td><td><div class="row-actions"><button type="button" class="icon-btn" (click)="openEdit(r)">Editar</button><button type="button" class="icon-btn" (click)="toggleActive(r)">Estado</button></div></td></tr>
+              } @empty { <tr><td colspan="4" class="empty">No hay estaciones.</td></tr> }
+            </tbody></table></div>
+          </div>
+        }
+
+        <!-- 9. INVENTARIO / COMPRAS / MERMAS / RECETAS -->
+        @else if (section() === 'inventario') {
+          <div class="panel">
+            <div class="panel-head">
+              <div><h3>Control de Stock e Insumos ({{insumos().length}})</h3><p>{{alertasStock().length}} insumo(s) en nivel crítico</p></div>
+              <div class="row-actions">
+                <div class="searchbox"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input [(ngModel)]="search" placeholder="Buscar insumo…"></div>

@@ -1994,3 +1994,169 @@ export class AppComponent implements OnDestroy {
             idPedido: ped.idPedido,
             idTurnoCaja: turno.idTurno,
             metodoPago: metParam,
+            recibidoEfectivo: efecRec,
+            totalPedido: ped.importeTotal,
+            operacionDigital: opDig,
+            ultimos4Digital: ult4,
+            partesMixto: partesMix.map(x => ({ metodo: x.metodo, importe: x.importe, operacion: (x as any).numeroOperacion || null })),
+            emitirSunat: true,
+            tipoComprobante: this.tipoDocCaja === 'RUC' ? 'FACTURA' : 'BOLETA',
+            tipoDoc: this.tipoDocCaja,
+            numDoc: this.numDocCaja,
+            razonSocial: this.razonSocialCaja,
+            direccion: this.direccionCaja,
+            correo: this.correoCaja,
+            telefonoWhatsapp: this.telefonoWhatsApp,
+            enviarWhatsapp: this.enviarWhatsAppCheck
+          };
+          this.liberarMesaLocal(ped.idPedido, ped.idMesa);
+          this.offlineBanner.set(true);
+          this.actualizarColaSync([...this.colaSync().filter(x => x.idLocal !== acc.idLocal), acc]);
+          this.success.set('Sin conexión: cobro guardado en cola para sincronizar.');
+        } else {
+          this.error.set(extractErrorMessage(e, 'No se pudo procesar el cobro.'));
+        }
+      }
+    });
+  }
+
+  cerrarComprobanteModal(): void {
+    this.comprobanteEmitido.set(null);
+    this.whatsappResultado.set(null);
+  }
+
+  recuperarComprobantePendiente(sol: SolicitudEmitirComprobante): void {
+    this.call(
+      this.api.post<any>('/api/v1/comprobantes/emitir', sol),
+      r => {
+        const norm = normalizeComprobante(r);
+        this.actualizarEmisionPendiente(sol, norm);
+        this.comprobanteEmitido.set(norm);
+      },
+      'Comprobante recuperado.'
+    );
+  }
+
+  reenviarSunatModal(idComprobante: number): void {
+    this.call(
+      this.api.post<any>(`/api/v1/comprobantes/${idComprobante}/reenviar`, {}),
+      r => this.comprobanteEmitido.set(normalizeComprobante(r)),
+      'Reenvío a SUNAT Beta procesado.'
+    );
+  }
+
+  enviarWhatsAppTicket(idPedido?: number | string | null, telRaw?: string | null): void {
+    const id = Number(idPedido);
+    if (!Number.isFinite(id) || id <= 0) { this.error.set('Ingresa un ID de pedido válido para WhatsApp.'); return; }
+    const tel = String(telRaw || '').replace(/[^\d+]/g, '');
+    if (tel.replace(/\D/g, '').length < 9) { this.error.set('Ingresa un número de WhatsApp válido (9-15 dígitos).'); return; }
+    this.api.post<any>('/api/v1/tickets/whatsapp', { idPedido: id, telefono: tel }).subscribe({
+      next: res => {
+        this.whatsappResultado.set(res);
+        if (res?.estado === 'ENVIADO') this.success.set(`PDF ${res.archivoPdf || ''} enviado por WhatsApp.`);
+        else this.error.set(res?.detalle || res?.mensaje || 'Revisa la configuración WhatsApp en servidor.');
+      },
+      error: e => this.error.set(extractErrorMessage(e, 'No se pudo enviar por WhatsApp.'))
+    });
+  }
+
+  abrirPdfComprobante(idComprobante: number, numero: string, soloDescargar = false): void {
+    this.busy.set(true);
+    this.api.download(`/api/v1/comprobantes/${idComprobante}/pdf`, 'application/pdf').subscribe({
+      next: blob => {
+        this.busy.set(false);
+        const filename = `${numero || 'comprobante-' + idComprobante}.pdf`;
+        if (soloDescargar) {
+          this.saveBlob(blob, filename);
+        } else {
+          this.closePdfPreview();
+          const rawUrl = URL.createObjectURL(blob);
+          this.pdfPreview.set({
+            nombre: filename,
+            rawUrl,
+            url: this.sanitizer.bypassSecurityTrustResourceUrl(rawUrl),
+            blob
+          });
+        }
+      },
+      error: e => {
+        this.busy.set(false);
+        this.error.set(extractErrorMessage(e, 'No se pudo descargar el PDF 80mm.'));
+      }
+    });
+  }
+
+  closePdfPreview(): void {
+    const prev = this.pdfPreview();
+    if (prev) {
+      URL.revokeObjectURL(prev.rawUrl);
+      this.pdfPreview.set(null);
+    }
+  }
+
+  printPdfPreview(): void {
+    const iframe = document.getElementById('pdf-preview-frame') as HTMLIFrameElement | null;
+    iframe?.contentWindow?.focus();
+    iframe?.contentWindow?.print();
+  }
+
+  // --- SINCRONIZACIÓN DE COLA OFFLINE ---
+  private actualizarColaSync(nueva: AccionPendienteSync[]): void {
+    const usr = String(this.user()?.codigoTrabajador || '');
+    this.colaSync.set(nueva);
+    if (usr) this.offline.guardarColaSync(this.api.baseUrl(), usr, nueva);
+    this.applySnapshotWithQueue(
+      {
+        mesas: this.mesas(),
+        pedidosSalon: this.pedidosSalon(),
+        cocina: this.cocinaPedidos(),
+        pendientesCobro: this.pendientesCobro(),
+        productos: this.productos(),
+        productosTodos: this.productosTodos()
+      },
+      nueva
+    );
+  }
+
+  descartarAccionSync(idLocal: string): void {
+    this.actualizarColaSync(this.colaSync().filter(x => x.idLocal !== idLocal));
+    this.success.set('Operación pendiente descartada.');
+  }
+
+  async sincronizarPendientes(silencioso = false): Promise<void> {
+    if (this.syncLock || this.colaSync().length === 0) return;
+    this.syncLock = true;
+    this.offline.syncing.set(true);
+    const items = [...this.colaSync()];
+    let pendientes = [...items];
+    let ok = 0;
+
+    for (const acc of items) {
+      try {
+        if (acc.tipo === 'ENVIAR_PEDIDO_MOZO') {
+          await lastValueFrom(this.api.post('/api/v1/pedidos/sincronizar', {
+            idMesa: acc.idMesa,
+            observaciones: acc.observaciones || '',
+            detalles: (acc.lineas || []).map(l => this.toDetallePayload(l)),
+            idempotencia: acc.llaveIdempotencia,
+            enviarACocina: true,
+            fechaRegistroOffline: acc.fechaRegistroOffline
+          }));
+        } else if (acc.tipo === 'MARCAR_PLATO_LISTO') {
+          await lastValueFrom(this.api.patch(`/api/v1/pedidos/detalle/${acc.idDetalle}`, null));
+        } else if (acc.tipo === 'MARCAR_PEDIDO_LISTO') {
+          await lastValueFrom(this.api.patch(`/api/v1/pedidos/${acc.idPedido}/listo-cocina`, null));
+        } else if (acc.tipo === 'CAMBIAR_DISPONIBILIDAD') {
+          await lastValueFrom(this.api.patch('/api/v1/menu/disponibilidad', { idProducto: acc.idProducto, disponible: acc.disponible }));
+        } else if (acc.tipo === 'COBRAR_PEDIDO') {
+          if (acc.metodoPago === 'EFECTIVO') {
+            await lastValueFrom(this.api.post('/api/v1/caja/cobrar', { idPedido: acc.idPedido, importeRecibido: acc.recibidoEfectivo, idempotencia: acc.llaveIdempotencia, idTurnoCaja: acc.idTurnoCaja, importeTotal: acc.totalPedido }));
+          } else if (acc.metodoPago === 'MIXTO') {
+            await lastValueFrom(
+              this.api.post('/api/v1/caja/cobrar-mixto', {
+                idPedido: acc.idPedido,
+                idempotencia: acc.llaveIdempotencia,
+                idTurnoCaja: acc.idTurnoCaja,
+                partes: (acc.partesMixto || []).map(x =>
+                  x.metodo === 'EFECTIVO'
+                    ? { metodo: x.metodo, importe: x.importe }
