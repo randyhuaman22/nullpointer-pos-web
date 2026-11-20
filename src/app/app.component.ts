@@ -2160,3 +2160,170 @@ export class AppComponent implements OnDestroy {
                 partes: (acc.partesMixto || []).map(x =>
                   x.metodo === 'EFECTIVO'
                     ? { metodo: x.metodo, importe: x.importe }
+                    : {
+                        metodo: x.metodo,
+                        importe: x.importe,
+                        numeroOperacion: x.operacion || '',
+                        ultimosCuatroDigitos: this.ultimosCuatroParaMetodo(x.operacion || '', false)
+                      }
+                )
+              })
+            );
+          } else {
+            await lastValueFrom(
+              this.api.post('/api/v1/caja/cobrar-digital', {
+                idPedido: acc.idPedido,
+                metodo: acc.metodoPago,
+                numeroOperacion: acc.operacionDigital,
+                ultimosCuatroDigitos: acc.ultimos4Digital || this.ultimosCuatroParaMetodo(acc.operacionDigital || '', false),
+                idempotencia: acc.llaveIdempotencia,
+                idTurnoCaja: acc.idTurnoCaja,
+                importeTotal: acc.totalPedido
+              })
+            );
+          }
+        }
+        pendientes = pendientes.filter(x => x.idLocal !== acc.idLocal);
+        ok++;
+      } catch (e: any) {
+        if (esErrorConexion(e)) {
+          this.offlineBanner.set(true);
+          break;
+        }
+        pendientes = pendientes.map(x => (x.idLocal === acc.idLocal ? { ...x, ultimoError: extractErrorMessage(e) } : x));
+      }
+    }
+
+    this.actualizarColaSync(pendientes);
+    this.offline.syncing.set(false);
+    this.syncLock = false;
+    if (ok > 0) {
+      this.offlineBanner.set(false);
+      this.recargarOperacionEnVivo(false);
+      if (!silencioso || pendientes.length === 0) this.success.set(`Sincronizado: ${ok} operación(es) aplicadas al servidor.`);
+    } else if (!silencioso && pendientes.length === 0) {
+      this.success.set('Todo está sincronizado al día.');
+    }
+  }
+
+  private liberarMesaLocal(idPedido: number, idMesa?: number): void {
+    const mesaId = idMesa ?? this.cajaPedido()?.idMesa ?? this.selectedPedido()?.idMesa;
+    if (mesaId) {
+      this.mesas.set(this.mesas().map(m => (m.idMesa === mesaId ? { ...m, estado: 'LIBRE' } : m)));
+      const usr = String(this.user()?.codigoTrabajador || '');
+      const cleanB = this.borradores().filter(b => b.idMesa !== mesaId && b.idPedido !== idPedido);
+      this.borradores.set(cleanB);
+      if (usr) this.offline.guardarBorradores(this.api.baseUrl(), usr, cleanB);
+    }
+    this.pedidosSalon.set(this.pedidosSalon().filter(p => p.idPedido !== idPedido));
+    this.cocinaPedidos.set(this.cocinaPedidos().filter(p => p.idPedido !== idPedido));
+    this.pendientesCobro.set(this.pendientesCobro().filter(p => p.idPedido !== idPedido));
+    if (this.cajaPedido()?.idPedido === idPedido) this.cajaPedido.set(null);
+    if (this.selectedPedido()?.idPedido === idPedido) this.selectedPedido.set(null);
+  }
+
+  private guardarEmisionPendiente(sol: SolicitudEmitirComprobante): void {
+    const usr = String(this.user()?.codigoTrabajador || '');
+    const list = [...this.pendientesEmision().filter(x => x.idPago !== sol.idPago), sol];
+    this.pendientesEmision.set(list);
+    if (usr) this.offline.guardarEmisiones(this.api.baseUrl(), usr, list);
+  }
+
+  private actualizarEmisionPendiente(sol: SolicitudEmitirComprobante, cpe: any): void {
+    if (String(cpe?.estadoFinal || '').startsWith('PENDIENTE')) return;
+    const usr = String(this.user()?.codigoTrabajador || '');
+    const list = this.pendientesEmision().filter(x => x.idPago !== sol.idPago);
+    this.pendientesEmision.set(list);
+    if (usr) this.offline.guardarEmisiones(this.api.baseUrl(), usr, list);
+  }
+
+  // --- DESCUENTOS & ANULACIÓN ---
+  confirmarDescuentoModal(): void {
+    const p = this.descuentoModal();
+    if (!p) return;
+    if (!this.descuentoMotivo.trim()) { this.error.set('El motivo es obligatorio.'); return; }
+    this.call(
+      this.api.patch(`/api/v1/pedidos/${p.idPedido}/descuento`, { porcentaje: Number(this.descuentoPct), motivo: this.descuentoMotivo.trim() }),
+      res => {
+        const norm = normalizePedido(res);
+        if (this.cajaPedido()?.idPedido === p.idPedido) this.cajaPedido.set(norm);
+        if (this.selectedPedido()?.idPedido === p.idPedido) this.selectedPedido.set(norm);
+        this.descuentoModal.set(null);
+        if (this.section() === 'caja') this.loadCash();
+        else this.loadSalonYMesas();
+      },
+      'Descuento aplicado.'
+    );
+  }
+
+  confirmarAnularModal(): void {
+    const p = this.anularModal();
+    if (!p || !this.anularMotivo.trim()) return;
+    this.call(
+      this.api.post(`/api/v1/pedidos/${p.idPedido}/anular`, { motivo: this.anularMotivo.trim() }),
+      () => {
+        this.liberarMesaLocal(p.idPedido, p.idMesa);
+        this.anularModal.set(null);
+        this.anularMotivo = '';
+        if (this.section() === 'caja') this.loadCash();
+        else this.section.set('mesas');
+      },
+      'Pedido anulado correctamente.'
+    );
+  }
+
+  // --- GRUPOS DE MESAS ---
+  toggleGrupoMesa(idMesa: number): void {
+    this.groupSelectedIds = this.groupSelectedIds.includes(idMesa)
+      ? this.groupSelectedIds.filter(x => x !== idMesa)
+      : [...this.groupSelectedIds, idMesa];
+    if (this.groupSelectedIds.length > 0 && !this.groupSelectedIds.includes(Number(this.groupMainId))) {
+      this.groupMainId = this.groupSelectedIds[0];
+    }
+  }
+
+  createGroup(): void {
+    const ids =
+      this.groupSelectedIds.length >= 2
+        ? this.groupSelectedIds
+        : this.groupIds.split(',').map(x => Number(x.trim())).filter(x => Number.isInteger(x) && x > 0);
+    const main = this.groupMainId ?? Number(this.mainTableId);
+    if (ids.length < 2 || !main) {
+      this.error.set('Selecciona al menos dos mesas libres y la mesa principal.');
+      return;
+    }
+    this.call(this.api.post('/api/v1/mesas/grupos', { idsMesas: ids, idMesaPrincipal: main }), r => {
+      this.groupResult.set(r);
+      this.groupSelectedIds = [];
+      const gid = r?.idGrupoMesas ?? r?.idGrupo;
+      if (gid) this.groupId = String(gid);
+      this.loadSalonYMesas(false);
+    }, 'Mesas unidas correctamente.');
+  }
+
+  queryGroup(): void {
+    if (!Number(this.groupId)) { this.error.set('Ingresa el ID del grupo.'); return; }
+    this.call(this.api.get(`/api/v1/mesas/grupos/${Number(this.groupId)}`), r => this.groupResult.set(r), 'Grupo consultado.');
+  }
+
+  finishGroup(): void {
+    const gid = Number(this.groupId || this.groupResult()?.idGrupoMesas || this.groupResult()?.idGrupo);
+    if (!gid) { this.error.set('Ingresa o selecciona un grupo de mesas primero.'); return; }
+    this.call(this.api.patch(`/api/v1/mesas/grupos/${gid}/finalizar`, {}), r => {
+      this.groupResult.set(r);
+      this.loadSalonYMesas(false);
+    }, 'Unión de mesas finalizada.');
+  }
+
+  // --- ADMIN CRUD (MESAS, MENÚ, CATEGORÍAS, ESTACIONES, USUARIOS, INVENTARIO) ---
+  openCreate(): void {
+    this.editing.set(null);
+    const firstCatId = Number(this.categoriasAdmin()[0]?.idCategoria ?? 1);
+    const firstEstId = Number(this.estacionesLista()[0]?.idEstacion ?? 1);
+    switch (this.section()) {
+      case 'mesas': this.form = { codigoMesa: '', nombreArea: 'SALON', capacidad: 4 }; break;
+      case 'menu': this.form = { codigoProducto: '', nombre: '', descripcion: '', urlImagen: '', precioUnitario: 0, idCategoria: firstCatId, idEstacionCocina: firstEstId, tiempoPreparacionMinutos: 10, disponible: true, destacado: false, ordenVisualizacion: 0 }; break;
+      case 'categorias': this.form = { nombre: '', descripcion: '', areaNegocio: this.area, idCategoriaPadre: null, ordenVisualizacion: 0 }; break;
+      case 'estaciones': this.form = { nombre: '' }; break;
+      case 'usuarios': this.form = { codigoTrabajador: '', nombreCompleto: '', correo: '', clave: '', rol: 'MOZO' }; break;
+      case 'inventario': this.form = { codigo: '', nombre: '', unidad: 'kg', stockInicial: 10, stockMinimo: 2, costoUnitario: 5 }; break;

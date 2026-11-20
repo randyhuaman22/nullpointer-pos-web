@@ -1227,3 +1227,105 @@
               <div><h3>Control de Stock e Insumos ({{insumos().length}})</h3><p>{{alertasStock().length}} insumo(s) en nivel crítico</p></div>
               <div class="row-actions">
                 <div class="searchbox"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input [(ngModel)]="search" placeholder="Buscar insumo…"></div>
+                <button type="button" class="secondary small-btn" (click)="loadInventario()">Todos</button>
+                <button type="button" class="secondary small-btn" (click)="loadInventoryAlerts()">Alertas ({{alertasStock().length}})</button>
+                <button type="button" class="secondary small-btn" (click)="loadStockMovements()">Movimientos</button>
+                <button type="button" class="secondary small-btn" (click)="loadMissingSales()">Faltantes</button>
+              </div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>INSUMO</th><th>STOCK / NIVEL</th><th>MÍNIMO</th><th>COSTO</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody>
+              @for (r of filtered; track $index) {
+                @let crit = r.stockActual <= r.stockMinimo;
+                <tr>
+                  <td>{{r.codigo || '—'}}</td>
+                  <td><b>{{r.nombre}}</b></td>
+                  <td>
+                    <div class="tnum"><b>{{r.stockActual}} {{r.unidad}}</b></div>
+                    <div class="progress-track" style="width:120px; margin-top:4px;"><div class="progress-fill" [class.rojo]="crit" [style.width.%]="stockPct(r)"></div></div>
+                  </td>
+                  <td class="tnum">{{r.stockMinimo}} {{r.unidad}}</td>
+                  <td class="tnum">{{formatSoles(r.costoUnitario)}}</td>
+                  <td><span class="pill" [class.bad]="crit" [class.good]="!crit">{{crit ? 'STOCK CRÍTICO' : 'OK'}}</span></td>
+                  <td><div class="row-actions">
+                    @if (isAdmin) { <button type="button" class="icon-btn" (click)="openEdit(r)">Editar</button><button type="button" class="icon-btn" (click)="toggleActive(r)">Estado</button> }
+                    <button type="button" class="icon-btn" (click)="requestStockAdjustment(r)" title="Ajustar stock">Ajustar</button>
+                  </div></td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="empty">No hay insumos registrados aún. Usa "+ Nuevo" para crear el primer insumo.</td></tr> }
+            </tbody></table></div>
+          </div>
+        } @else if (section() === 'compras') {
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Registrar ingreso por compra</h3>
+              <label>Proveedor *</label><input [(ngModel)]="compraProveedor" placeholder="Ej. Avícola San Fernando">
+              <label>N° Factura / Guía</label><input [(ngModel)]="compraDocumento" placeholder="F001-1234">
+              <label>Observación</label><input [(ngModel)]="compraObservacion" placeholder="Compra semanal">
+              <hr>
+              <h3>Agregar ítem de compra</h3>
+              @if (insumos().length === 0) {
+                <div class="info-strip warning-strip" style="justify-content:space-between; align-items:center;">
+                  <span>No hay insumos creados todavía en Almacén.</span>
+                  <button type="button" class="secondary small-btn" (click)="go('inventario')">Ir a Insumos →</button>
+                </div>
+              } @else {
+                <label>Insumo</label>
+                <select [(ngModel)]="compraAddInsumoId" (change)="onSelectCompraInsumo()">
+                  <option [ngValue]="0" disabled>Selecciona un insumo…</option>
+                  @for (ins of insumos(); track ins.idInsumo) { <option [ngValue]="ins.idInsumo">{{ins.nombre}} ({{ins.stockActual}} {{ins.unidad}})</option> }
+                </select>
+                <div class="grid-2">
+                  <div><label>Cantidad</label><input type="number" min="0.01" step="0.01" [(ngModel)]="compraAddCant"></div>
+                  <div><label>Costo Unitario (S/)</label><input type="number" min="0" step="0.01" [(ngModel)]="compraAddCosto"></div>
+                </div>
+                <div class="button-row"><button type="button" class="secondary small-btn" (click)="agregarItemCompra()">+ Agregar ítem</button></div>
+              }
+              @for (it of compraItems; track $index) {
+                <div class="ticket-line" style="margin-top:8px;">
+                  <div class="ticket-row">
+                    <span><b>{{nombreInsumo(it.idInsumo)}}</b> · {{it.cantidad}} × S/ {{it.costoUnitario}}</span>
+                    <button type="button" class="icon-btn danger-btn small-btn" (click)="quitarItemCompra($index)">Quitar</button>
+                  </div>
+                </div>
+              }
+              <div class="button-row"><button type="button" class="primary" style="width:100%;" (click)="createPurchase()" [disabled]="busy() || compraItems.length === 0">Registrar Compra</button></div>
+            </div>
+            <div class="panel">
+              <h3>Historial de compras</h3>
+              <div class="table-wrap"><table><thead><tr><th>ID</th><th>PROVEEDOR</th><th>DOCUMENTO</th><th>TOTAL</th><th>FECHA</th></tr></thead><tbody>
+                @for (r of filtered; track $index) {
+                  <tr><td>{{value(r,'idCompra','id')}}</td><td><b>{{r.proveedor}}</b></td><td>{{r.documento || '—'}}</td><td class="tnum">{{formatSoles(r.total)}}</td><td>{{horaLima(r.fecha)}}</td></tr>
+                } @empty { <tr><td colspan="5" class="empty">Sin compras registradas.</td></tr> }
+              </tbody></table></div>
+            </div>
+          </div>
+        } @else if (section() === 'mermas') {
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Registrar merma</h3>
+              @if (insumos().length === 0) {
+                <div class="info-strip warning-strip" style="justify-content:space-between; align-items:center;">
+                  <span>Primero registra insumos en Almacén para poder descontar mermas.</span>
+                  <button type="button" class="secondary small-btn" (click)="go('inventario')">Ir a Insumos →</button>
+                </div>
+              } @else {
+                <label>Insumo</label>
+                <select [(ngModel)]="mermaInsumoId">
+                  <option [ngValue]="0" disabled>Selecciona un insumo…</option>
+                  @for (ins of insumos(); track ins.idInsumo) { <option [ngValue]="ins.idInsumo">{{ins.nombre}} ({{ins.stockActual}} {{ins.unidad}})</option> }
+                </select>
+                <label>Cantidad mermada</label><input type="number" min="0.001" step="0.001" [(ngModel)]="mermaCantidad">
+                <label>Motivo *</label><textarea [(ngModel)]="mermaMotivo" placeholder="Ej. Vencido / Derrame"></textarea>
+                <div class="button-row"><button type="button" class="primary" (click)="createWaste()" [disabled]="busy()">Descontar Stock</button></div>
+              }
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Movimientos recientes</h3><button type="button" class="secondary small-btn" (click)="loadStockMovements()">Actualizar</button></div>
+              <div class="table-wrap"><table><thead><tr><th>FECHA</th><th>INSUMO</th><th>TIPO</th><th>CANT.</th><th>MOTIVO</th></tr></thead><tbody>
+                @for (r of filtered; track $index) {
+                  <tr><td>{{horaLima(r.fecha || r.creadoEn)}}</td><td>{{value(r,'nombreInsumo','idInsumo')}}</td><td><span class="pill">{{value(r,'tipoMovimiento','tipo')}}</span></td><td class="tnum">{{r.cantidad}}</td><td>{{r.motivo}}</td></tr>
+                } @empty { <tr><td colspan="5" class="empty">Sin movimientos.</td></tr> }
+              </tbody></table></div>
+            </div>
+          </div>
+        } @else if (section() === 'recetas') {
