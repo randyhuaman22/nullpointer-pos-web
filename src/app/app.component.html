@@ -851,3 +851,481 @@
               <div class="panel" style="border-color: var(--green);">
                 <div class="panel-head"><h3>Turno #{{c.idTurno}} Cerrado</h3><span class="pill good">Arqueo Finalizado</span></div>
                 <div class="totals-box">
+                  <div class="totals-row"><span>Fondo Inicial:</span><span class="tnum">{{formatSoles(c.montoInicial)}}</span></div>
+                  <div class="totals-row"><span>Efectivo Esperado:</span><span class="tnum">{{formatSoles(c.totalEfectivoEsperado ?? c.montoEsperado)}}</span></div>
+                  <div class="totals-row"><span>Efectivo Real Contado:</span><span class="tnum">{{formatSoles(c.totalEfectivoReal ?? c.montoReal)}}</span></div>
+                  <div class="totals-row grand"><span>Diferencia:</span><span class="tnum">{{formatSoles(c.diferencia)}}</span></div>
+                </div>
+              </div>
+            }
+            <div class="panel narrow">
+              <h3>Turno de Caja No Iniciado</h3>
+              <p class="sub">Ingresa el fondo inicial en efectivo para habilitar los cobros y facturación SUNAT.</p>
+              <label>Fondo Inicial (S/)</label>
+              <input type="number" min="0" step="0.01" [(ngModel)]="initialCash">
+              <div class="button-row">
+                <button type="button" class="secondary small-btn" (click)="initialCash = 100">S/ 100</button>
+                <button type="button" class="secondary small-btn" (click)="initialCash = 150">S/ 150</button>
+                <button type="button" class="secondary small-btn" (click)="initialCash = 300">S/ 300</button>
+              </div>
+              <div class="button-row">
+                <button type="button" class="primary" style="width:100%;" [disabled]="busy() || initialCash < 0" (click)="openCash()">Abrir Turno de Caja</button>
+              </div>
+            </div>
+          } @else {
+            <div class="welcome-card" style="padding: 16px 20px; margin-bottom: 16px;">
+              <div>
+                <p class="eyebrow">TURNO OPERATIVO · {{pendientesCobro().length}} POR COBRAR</p>
+                <h2 style="font-size:18px;">Turno Abierto #{{cashShift().idTurno}} · Fondo {{formatSoles(cashShift().montoInicial)}}</h2>
+                <p>Cajero: {{user()?.nombreCompleto}} ({{cashShift().cajero || cashShift().codigoCajero || user()?.codigoTrabajador}})</p>
+              </div>
+              <button type="button" class="secondary small-btn" (click)="closeCashModalOpen()">Cerrar Turno (Arqueo)</button>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div><h3>Cuentas Pendientes de Cobro ({{pendientesCobro().length}})</h3><p>Selecciona una mesa o busca por número de pedido</p></div>
+                <div class="inline-form">
+                  <input type="number" [(ngModel)]="buscarPedidoCajaId" placeholder="N° pedido" style="width:120px;">
+                  <button type="button" class="secondary small-btn" (click)="cargarPedidoCajaPorId()">Cargar Cuenta</button>
+                </div>
+              </div>
+              <div class="pill-bar">
+                @for (ped of pendientesCobro(); track ped.idPedido) {
+                  <button type="button" class="chip-btn" [class.active]="cajaPedido()?.idPedido === ped.idPedido" (click)="seleccionarPedidoCaja(ped)">
+                    {{ped.codigoMesa}} · {{ped.codigoPedido}} · {{formatCentimos(ped.importeCentimos)}} ({{ped.estado}})
+                  </button>
+                } @empty {
+                  <span class="sub">No hay cuentas pendientes de cobro.</span>
+                }
+              </div>
+            </div>
+
+            @if (cajaPedido(); as pedSel) {
+              <div class="grid-2">
+                <div class="panel">
+                  <div class="panel-head">
+                    <div><h3>{{pedSel.codigoPedido}} · Mesa {{pedSel.codigoMesa}}</h3><p>{{pedSel.lineas.length}} productos</p></div>
+                    <strong style="font-size:20px; font-weight:700; color:var(--wine);" class="tnum">{{formatCentimos(pedSel.importeCentimos)}}</strong>
+                  </div>
+                  @for (l of pedSel.lineas; track $index) {
+                    <div class="totals-row"><span>{{l.cantidad}}x {{l.nombre}}</span><b class="tnum">{{formatCentimos(l.precioCentimos * l.cantidad)}}</b></div>
+                  }
+                  <div class="button-row">
+                    <button type="button" class="secondary small-btn" (click)="descuentoModal.set(pedSel)">Aplicar Descuento</button>
+                    @if (isAdmin) {
+                      <button type="button" class="danger-outline small-btn" (click)="anularModal.set(pedSel)">Anular Pedido</button>
+                    }
+                  </div>
+                  <hr>
+                  <h3>Comprobante &amp; Cliente SUNAT</h3>
+                  <div class="pill-bar" style="margin-top:8px;">
+                    <button type="button" class="chip-btn soft" [class.active]="tipoDocCaja === 'Sin Doc'" (click)="cambiarTipoDocCaja('Sin Doc')">Boleta Sin Doc</button>
+                    <button type="button" class="chip-btn soft" [class.active]="tipoDocCaja === 'DNI'" (click)="cambiarTipoDocCaja('DNI')">DNI (Boleta)</button>
+                    <button type="button" class="chip-btn soft" [class.active]="tipoDocCaja === 'RUC'" (click)="cambiarTipoDocCaja('RUC')">RUC (Factura)</button>
+                  </div>
+                  @if (tipoDocCaja !== 'Sin Doc') {
+                    <label>Número de {{tipoDocCaja}} ({{tipoDocCaja === 'DNI' ? '8' : '11'}} dígitos)</label>
+                    <div class="inline-form">
+                      <input [ngModel]="numDocCaja" (ngModelChange)="onNumDocCajaInput($event)" [placeholder]="tipoDocCaja === 'DNI' ? '8 dígitos' : '11 dígitos'" style="flex:1;">
+                      <button type="button" class="primary small-btn" [disabled]="buscandoCliente() || numDocCaja.length !== (tipoDocCaja === 'DNI' ? 8 : 11)" (click)="buscarClienteSunatCaja()">
+                        {{buscandoCliente() ? 'Buscando…' : 'Validar'}}
+                      </button>
+                    </div>
+                    @if (clienteEncontrado(); as cli) {
+                      <div class="alert success" style="margin-top:10px; display:block;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                          <b>{{cli.razonSocial || cli.nombreCompleto}}</b>
+                          <span class="pill good">{{cli.origenDatos || 'SUNAT'}}</span>
+                        </div>
+                        @if (cli.estadoSunat || cli.condicionSunat) { <div style="font-size:11px;">{{cli.estadoSunat}} · {{cli.condicionSunat}}</div> }
+                        @if (cli.direccion) { <div style="font-size:11px;">{{cli.direccion}}</div> }
+                      </div>
+                    } @else if (clienteAviso()) {
+                      <div class="info-strip warning-strip">{{clienteAviso()}}</div>
+                    }
+                    <label>{{tipoDocCaja === 'RUC' ? 'Razón Social *' : 'Nombre Completo'}}</label>
+                    <input [(ngModel)]="razonSocialCaja" placeholder="Nombre o razón social">
+                    @if (tipoDocCaja === 'RUC') {
+                      <label>Dirección Fiscal *</label>
+                      <input [(ngModel)]="direccionCaja" placeholder="Dirección completa para Factura">
+                    }
+                    <div class="button-row">
+                      <button type="button" class="secondary small-btn" [disabled]="!numDocCaja || !razonSocialCaja" (click)="guardarClienteCajaSilencioso()">Guardar cliente</button>
+                    </div>
+                  }
+                </div>
+
+                <div class="panel">
+                  <h3>Método de Pago</h3>
+                  <div class="pill-bar" style="margin-top:8px;">
+                    @for (m of ['Efectivo', 'Yape', 'Plin', 'Tarjeta', 'Mixto']; track m) {
+                      <button type="button" class="chip-btn" [class.active]="metodoPago === m" (click)="metodoPago = $any(m)">{{m}}</button>
+                    }
+                  </div>
+
+                  @if (metodoPago === 'Efectivo') {
+                    <div class="pill-bar">
+                      @for (pr of ['Exacto', '50', '100', '200']; track pr) {
+                        <button type="button" class="secondary small-btn" (click)="setPresetEfectivo(pr)">{{pr === 'Exacto' ? 'Exacto' : 'S/ ' + pr}}</button>
+                      }
+                    </div>
+                    <label>Efectivo Recibido (S/)</label>
+                    <input type="number" step="0.01" [(ngModel)]="efectivoRecibido" placeholder="0.00">
+                    <div class="alert success" style="margin-top:12px;">
+                      <b>Vuelto a Entregar:</b>
+                      <strong style="font-size:18px;" class="tnum">{{formatSoles(vueltoEfectivo)}}</strong>
+                    </div>
+                  } @else if (metodoPago === 'Yape' || metodoPago === 'Plin') {
+                    <div class="qr-box">
+                      <b>Cobro Digital {{metodoPago}} · Wendy's Food</b>
+                    </div>
+                    <label>N° de operación {{metodoPago}}</label>
+                    <div class="inline-form">
+                      <input [(ngModel)]="numOperacionDigital" placeholder="Ej. 684921" style="flex:1;">
+                      <button type="button" class="secondary small-btn" (click)="generarRefUnica('digital')">Generar Ref</button>
+                    </div>
+                  } @else if (metodoPago === 'Tarjeta') {
+                    <div class="button-row" style="margin-top:0;">
+                      <button type="button" class="secondary small-btn" (click)="setPresetTarjeta('visa')">Visa Demo</button>
+                      <button type="button" class="secondary small-btn" (click)="setPresetTarjeta('mc')">Mastercard Demo</button>
+                    </div>
+                    <label>Número de Tarjeta</label>
+                    <input [(ngModel)]="cardTest.numeroTarjeta">
+                    <div class="grid-2" style="grid-template-columns: repeat(3, 1fr);">
+                      <div><label>Mes</label><input type="number" [(ngModel)]="cardTest.mesVencimiento"></div>
+                      <div><label>Año</label><input type="number" [(ngModel)]="cardTest.anioVencimiento"></div>
+                      <div><label>CVV</label><input [(ngModel)]="cardTest.cvv" maxlength="4"></div>
+                    </div>
+                    <label>Titular</label>
+                    <input [(ngModel)]="cardTest.titular">
+                    <div class="button-row">
+                      <button type="button" class="secondary" style="width:100%;" (click)="simulateCard()" [disabled]="busy()">Validar tarjeta en POS ({{formatCentimos(pedSel.importeCentimos)}})</button>
+                    </div>
+                    @if (transaccionTarjeta(); as trx) {
+                      <div class="alert success" style="margin-top:10px; display:block;">
+                        <b>OPERACIÓN APROBADA ({{trx.marca || 'TARJETA'}})</b>
+                        <div style="font-size:11px;">Autorización: {{trx.codigoAutorizacion}} · Ref: {{trx.numeroOperacion}} · **** {{trx.ultimosCuatroDigitos}}</div>
+                      </div>
+                    }
+                  } @else {
+                    <div class="pill-bar">
+                      <button type="button" class="chip-btn soft" [class.active]="mixtoMetodo === 'Yape'" (click)="mixtoMetodo = 'Yape'">Yape</button>
+                      <button type="button" class="chip-btn soft" [class.active]="mixtoMetodo === 'Plin'" (click)="mixtoMetodo = 'Plin'">Plin</button>
+                      <button type="button" class="secondary small-btn" (click)="dividirMixto5050()">Dividir 50% / 50%</button>
+                    </div>
+                    <label>Parte 1: Efectivo (S/)</label>
+                    <input type="number" step="0.01" [ngModel]="mixtoEfectivo" (ngModelChange)="onMixtoEfectivoChange($event)">
+                    <label>Parte 2: {{mixtoMetodo}} (S/)</label>
+                    <input type="number" step="0.01" [(ngModel)]="mixtoDigital">
+                    <label>N° Operación {{mixtoMetodo}}</label>
+                    <div class="inline-form">
+                      <input [(ngModel)]="mixtoNumOp" placeholder="Ej. 839201" style="flex:1;">
+                      <button type="button" class="secondary small-btn" (click)="generarRefUnica('mixto')">Generar Ref</button>
+                    </div>
+                    <div class="alert" [class.success]="mixtoCuadreOk" [class.error]="!mixtoCuadreOk" style="margin-top:10px;">
+                      <b>{{mixtoCuadreOk ? 'Cuadre Exacto: 100% Cubierto' : 'Diferencia Pendiente:'}}</b>
+                      <b class="tnum">{{mixtoCuadreOk ? formatCentimos(pedSel.importeCentimos) : formatSoles(diferenciaMixto)}}</b>
+                    </div>
+                  }
+
+                  <hr>
+                  <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin: 0 0 8px;">
+                    <input type="checkbox" [(ngModel)]="enviarWhatsAppCheck" style="width:auto;"> Enviar comprobante PDF por WhatsApp
+                  </label>
+                  @if (enviarWhatsAppCheck) {
+                    <input [(ngModel)]="telefonoWhatsApp" placeholder="987654321" maxlength="15">
+                  }
+
+                  @if (faltanteCobroCaja) {
+                    <div class="info-strip warning-strip" style="margin-top:12px;">
+                      <b>Antes de cobrar:</b><span>{{faltanteCobroCaja}}</span>
+                    </div>
+                  }
+
+                  <div class="button-row" style="margin-top:14px;">
+                    <button type="button" class="primary" style="width:100%; padding:12px;" [disabled]="busy()" (click)="cobrarYEmitir()">
+                      {{tipoDocCaja === 'RUC' ? 'Cobrar y generar Factura' : 'Cobrar y generar Boleta'}} ({{formatCentimos(pedSel.importeCentimos)}})
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          }
+        }
+
+        <!-- 7. COMPROBANTES STANDALONE -->
+        @else if (section() === 'comprobantes') {
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Datos del comprobante</h3>
+              <p class="sub">Validación, búsqueda de cliente, PDF de muestra y emisión manual SUNAT Beta.</p>
+              <label>ID de pedido</label><input type="number" [(ngModel)]="comprobante.idPedido">
+              <label>ID de pago</label><input type="number" [(ngModel)]="comprobante.idPago">
+              <label>Tipo</label><select [(ngModel)]="comprobante.tipoComprobante"><option>BOLETA</option><option>FACTURA</option></select>
+              <label>Modalidad</label><select [(ngModel)]="comprobante.modalidad"><option>SIN_DATOS</option><option>MANUAL</option><option>DNI</option><option>RUC</option></select>
+              <label>Tipo Documento</label><select [(ngModel)]="comprobante.tipoDocumento"><option>DNI</option><option>RUC</option></select>
+              <label>Número Documento</label><input [(ngModel)]="comprobante.numeroDocumento">
+              <label>Nombre / Razón social</label><input [(ngModel)]="comprobante.nombreCompleto">
+              <label>Dirección</label><input [(ngModel)]="comprobante.direccion">
+              <div class="button-row">
+                <button type="button" class="secondary small-btn" (click)="searchLocalClient()">Buscar cliente</button>
+                <button type="button" class="secondary small-btn" (click)="saveLocalClient()">Guardar cliente</button>
+                <button type="button" class="secondary small-btn" (click)="validateCustomer()">Validar datos</button>
+                <button type="button" class="secondary small-btn" (click)="demoInvoicePdf()">PDF de muestra</button>
+                <button type="button" class="primary small-btn" (click)="emitInvoice()">Emitir SUNAT</button>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Consulta y documentos</h3>
+              <button type="button" class="secondary" (click)="findInvoiceByPayment()">Buscar por ID de pago</button>
+              @if (invoiceResult(); as ir) {
+                <div class="totals-box" style="margin-top:14px;">
+                  @if (ir.numeroFinal || ir.idComprobante) {
+                    <div class="totals-row">
+                      <b>{{ir.numeroFinal || ('Comprobante #' + ir.idComprobante)}}</b>
+                      <span class="pill" [class.good]="ir.estadoFinal === 'ACEPTADO'" [class.bad]="ir.estadoFinal === 'RECHAZADO'" [class.warning]="ir.estadoFinal !== 'ACEPTADO' && ir.estadoFinal !== 'RECHAZADO'">{{ir.estadoFinal || ir.estado || 'CONSULTADO'}}</span>
+                    </div>
+                    <div class="totals-row"><span>Tipo:</span><b>{{ir.tipoComprobante || 'BOLETA'}}</b></div>
+                    @if (ir.receptorFinal || ir.nombreCompleto || ir.razonSocial) {
+                      <div class="totals-row"><span>Cliente:</span><b>{{ir.receptorFinal || ir.nombreCompleto || ir.razonSocial}}</b></div>
+                    }
+                    @if (ir.descripcionFinal || ir.mensaje) {
+                      <div class="totals-row"><span>Detalle:</span><span>{{ir.descripcionFinal || ir.mensaje}}</span></div>
+                    }
+                    @if (ir.totalImporte) {
+                      <div class="totals-row grand"><span>Total:</span><span class="tnum">{{formatSoles(ir.totalImporte)}}</span></div>
+                    }
+                    <div class="button-row">
+                      @if (ir.idComprobante) {
+                        <button type="button" class="primary small-btn" (click)="abrirPdfComprobante(ir.idComprobante, ir.numeroFinal || '', false)">Ver PDF 80mm</button>
+                        <button type="button" class="secondary small-btn" (click)="abrirPdfComprobante(ir.idComprobante, ir.numeroFinal || '', true)">Descargar PDF</button>
+                        <button type="button" class="secondary small-btn" (click)="downloadInvoiceXml(ir.idComprobante, ir.numeroFinal || '')">Descargar XML</button>
+                        <button type="button" class="secondary small-btn" (click)="reenviarSunatModal(ir.idComprobante)">Reenviar SUNAT</button>
+                      }
+                    </div>
+                  } @else {
+                    <div class="totals-row"><b>Resultado de consulta</b><span class="pill good">{{ir.estado || ir.origenDatos || 'OK'}}</span></div>
+                    @if (ir.nombreCompleto || ir.razonSocial) { <div class="totals-row"><span>Nombre / Razón social:</span><b>{{ir.nombreCompleto || ir.razonSocial}}</b></div> }
+                    @if (ir.direccion) { <div class="totals-row"><span>Dirección:</span><span>{{ir.direccion}}</span></div> }
+                    @if (ir.mensaje || ir.detalle) { <div class="totals-row"><span>Mensaje:</span><span>{{ir.mensaje || ir.detalle}}</span></div> }
+                  }
+                </div>
+              }
+              <hr>
+              <h3>Ticket por WhatsApp</h3>
+              <label>ID de pedido</label><input type="number" [(ngModel)]="whatsapp.idPedido">
+              <label>Teléfono</label><input [(ngModel)]="whatsapp.telefono" placeholder="999888777">
+              <div class="button-row">
+                <button type="button" class="secondary small-btn" (click)="enviarWhatsAppTicket(whatsapp.idPedido, whatsapp.telefono)">Enviar PDF por WhatsApp</button>
+                <button type="button" class="secondary small-btn" (click)="retryWhatsAppTicket()">Reintentar</button>
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- 8. PRODUCTOS / CATEGORÍAS / ESTACIONES -->
+        @else if (section() === 'menu') {
+          <div class="panel">
+            <div class="filters">
+              <div><label>Área</label><select [(ngModel)]="area" (change)="loadSection()">@for (a of areas; track a.code) { <option [value]="a.code">{{a.label}}</option> }</select></div>
+              <div class="searchbox">
+                <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input [(ngModel)]="search" placeholder="Buscar producto…">
+              </div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>PRODUCTO</th><th>PRECIO</th><th>CATEGORÍA</th><th>DISPONIBLE</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody>
+              @for (r of filtered; track r.idProducto) {
+                <tr>
+                  <td>{{r.codigoProducto || '—'}}</td>
+                  <td><b>{{r.nombre}}</b><small class="cell-sub">{{r.descripcion}}</small></td>
+                  <td class="tnum">{{formatCentimos(r.precioCentimos)}}</td>
+                  <td>{{r.categoria}}</td>
+                  <td><span class="pill" [class.good]="r.disponible" [class.bad]="!r.disponible">{{r.disponible ? 'Sí' : 'Agotado'}}</span></td>
+                  <td>{{r.activo === false ? 'Inactivo' : 'Activo'}}</td>
+                  <td><div class="row-actions">
+                    @if (isAdmin) { <button type="button" class="icon-btn" (click)="openEdit(r)">Editar</button><button type="button" class="icon-btn" (click)="toggleActive(r)">Estado</button> }
+                    @if (isAdmin || role === 'COCINERO') { <button type="button" class="icon-btn" (click)="toggleDisponibilidadProducto(r)">Disponibilidad</button> }
+                  </div></td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="empty">No hay productos.</td></tr> }
+            </tbody></table></div>
+          </div>
+
+          @if (isAdmin) {
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Opciones personalizables del producto</h3>
+                  <p>Agrega grupos visuales de presas, guarniciones o tamaños para que el mozo elija al tomar el pedido.</p>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="secondary small-btn" (click)="addOptionGroup()">+ Nuevo grupo</button>
+                  <button type="button" class="primary small-btn" [disabled]="busy() || !optionsProductId" (click)="saveOptions()">Guardar opciones</button>
+                </div>
+              </div>
+              <div class="inline-form">
+                <select [(ngModel)]="optionsProductId" style="min-width: 260px;">
+                  @for (p of productosTodos(); track p.idProducto) { <option [ngValue]="p.idProducto">#{{p.idProducto}} {{p.nombre}}</option> }
+                </select>
+                <button type="button" class="secondary small-btn" [disabled]="busy() || !optionsProductId" (click)="loadOptions()">Cargar opciones del plato</button>
+              </div>
+
+              @for (grp of optionGroups; track $index; let gi = $index) {
+                <div class="option-group-card">
+                  <div class="grid-2" style="grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: 10px; align-items: end;">
+                    <div><label>Nombre del grupo</label><input [(ngModel)]="grp.nombre" placeholder="Ej. Elige presa"></div>
+                    <div><label>Mínimo</label><input type="number" min="0" [(ngModel)]="grp.seleccionMinima"></div>
+                    <div><label>Máximo</label><input type="number" min="1" [(ngModel)]="grp.seleccionMaxima"></div>
+                    <label style="display:flex; align-items:center; gap:6px; margin:0 0 10px;">
+                      <input type="checkbox" [(ngModel)]="grp.obligatorio" style="width:auto;"> Obligatorio
+                    </label>
+                    <button type="button" class="danger-outline small-btn" (click)="removeOptionGroup(gi)" style="margin-bottom:2px;">Eliminar</button>
+                  </div>
+                  <div style="margin-top:10px;">
+                    @for (op of grp.opciones; track $index; let oi = $index) {
+                      <div class="inline-form" style="margin-top:8px;">
+                        <input [(ngModel)]="op.nombre" placeholder="Ej. Pecho, Pierna, Papas" style="flex:2; min-width:180px;">
+                        <input type="number" min="0" step="0.50" [(ngModel)]="op.precioAdicional" placeholder="Extra S/" style="width:120px;">
+                        <button type="button" class="icon-btn danger-btn small-btn" (click)="removeOptionChoice(gi, oi)">Quitar</button>
+                      </div>
+                    }
+                    <button type="button" class="secondary small-btn" style="margin-top:8px;" (click)="addOptionChoice(gi)">+ Agregar alternativa</button>
+                  </div>
+                </div>
+              } @empty {
+                <div class="info-strip" style="margin-top:12px;">Selecciona un plato y presiona <b>Cargar opciones del plato</b> o agrega un nuevo grupo.</div>
+              }
+            </div>
+          }
+        } @else if (section() === 'categorias') {
+          <div class="panel">
+            <div class="filters">
+              <div><label>Área</label><select [(ngModel)]="area" (change)="loadSection()">@for (a of areas; track a.code) { <option [value]="a.code">{{a.label}}</option> }</select></div>
+              <div class="searchbox"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input [(ngModel)]="search" placeholder="Buscar categoría…"></div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>NOMBRE</th><th>ÁREA</th><th>DESCRIPCIÓN</th><th>ACTIVA</th><th>ACCIONES</th></tr></thead><tbody>
+              @for (r of filtered; track $index) {
+                <tr><td><b>{{r.nombre}}</b></td><td>{{r.areaNegocio}}</td><td>{{r.descripcion || '—'}}</td><td>{{r.activo === false ? 'No' : 'Sí'}}</td><td><div class="row-actions"><button type="button" class="icon-btn" (click)="openEdit(r)">Editar</button><button type="button" class="icon-btn" (click)="toggleActive(r)">Estado</button></div></td></tr>
+              } @empty { <tr><td colspan="5" class="empty">No hay categorías.</td></tr> }
+            </tbody></table></div>
+          </div>
+        } @else if (section() === 'estaciones') {
+          <div class="panel">
+            <div class="table-wrap"><table><thead><tr><th>ID</th><th>NOMBRE</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody>
+              @for (r of filtered; track $index) {
+                <tr><td>{{r.idEstacion || r.id}}</td><td><b>{{r.nombre}}</b></td><td>{{r.activo === false ? 'Inactiva' : 'Activa'}}</td><td><div class="row-actions"><button type="button" class="icon-btn" (click)="openEdit(r)">Editar</button><button type="button" class="icon-btn" (click)="toggleActive(r)">Estado</button></div></td></tr>
+              } @empty { <tr><td colspan="4" class="empty">No hay estaciones.</td></tr> }
+            </tbody></table></div>
+          </div>
+        }
+
+        <!-- 9. INVENTARIO / COMPRAS / MERMAS / RECETAS -->
+        @else if (section() === 'inventario') {
+          <div class="panel">
+            <div class="panel-head">
+              <div><h3>Control de Stock e Insumos ({{insumos().length}})</h3><p>{{alertasStock().length}} insumo(s) en nivel crítico</p></div>
+              <div class="row-actions">
+                <div class="searchbox"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input [(ngModel)]="search" placeholder="Buscar insumo…"></div>
+                <button type="button" class="secondary small-btn" (click)="loadInventario()">Todos</button>
+                <button type="button" class="secondary small-btn" (click)="loadInventoryAlerts()">Alertas ({{alertasStock().length}})</button>
+                <button type="button" class="secondary small-btn" (click)="loadStockMovements()">Movimientos</button>
+                <button type="button" class="secondary small-btn" (click)="loadMissingSales()">Faltantes</button>
+              </div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>INSUMO</th><th>STOCK / NIVEL</th><th>MÍNIMO</th><th>COSTO</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody>
+              @for (r of filtered; track $index) {
+                @let crit = r.stockActual <= r.stockMinimo;
+                <tr>
+                  <td>{{r.codigo || '—'}}</td>
+                  <td><b>{{r.nombre}}</b></td>
+                  <td>
+                    <div class="tnum"><b>{{r.stockActual}} {{r.unidad}}</b></div>
+                    <div class="progress-track" style="width:120px; margin-top:4px;"><div class="progress-fill" [class.rojo]="crit" [style.width.%]="stockPct(r)"></div></div>
+                  </td>
+                  <td class="tnum">{{r.stockMinimo}} {{r.unidad}}</td>
+                  <td class="tnum">{{formatSoles(r.costoUnitario)}}</td>
+                  <td><span class="pill" [class.bad]="crit" [class.good]="!crit">{{crit ? 'STOCK CRÍTICO' : 'OK'}}</span></td>
+                  <td><div class="row-actions">
+                    @if (isAdmin) { <button type="button" class="icon-btn" (click)="openEdit(r)">Editar</button><button type="button" class="icon-btn" (click)="toggleActive(r)">Estado</button> }
+                    <button type="button" class="icon-btn" (click)="requestStockAdjustment(r)" title="Ajustar stock">Ajustar</button>
+                  </div></td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="empty">No hay insumos registrados aún. Usa "+ Nuevo" para crear el primer insumo.</td></tr> }
+            </tbody></table></div>
+          </div>
+        } @else if (section() === 'compras') {
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Registrar ingreso por compra</h3>
+              <label>Proveedor *</label><input [(ngModel)]="compraProveedor" placeholder="Ej. Avícola San Fernando">
+              <label>N° Factura / Guía</label><input [(ngModel)]="compraDocumento" placeholder="F001-1234">
+              <label>Observación</label><input [(ngModel)]="compraObservacion" placeholder="Compra semanal">
+              <hr>
+              <h3>Agregar ítem de compra</h3>
+              @if (insumos().length === 0) {
+                <div class="info-strip warning-strip" style="justify-content:space-between; align-items:center;">
+                  <span>No hay insumos creados todavía en Almacén.</span>
+                  <button type="button" class="secondary small-btn" (click)="go('inventario')">Ir a Insumos →</button>
+                </div>
+              } @else {
+                <label>Insumo</label>
+                <select [(ngModel)]="compraAddInsumoId" (change)="onSelectCompraInsumo()">
+                  <option [ngValue]="0" disabled>Selecciona un insumo…</option>
+                  @for (ins of insumos(); track ins.idInsumo) { <option [ngValue]="ins.idInsumo">{{ins.nombre}} ({{ins.stockActual}} {{ins.unidad}})</option> }
+                </select>
+                <div class="grid-2">
+                  <div><label>Cantidad</label><input type="number" min="0.01" step="0.01" [(ngModel)]="compraAddCant"></div>
+                  <div><label>Costo Unitario (S/)</label><input type="number" min="0" step="0.01" [(ngModel)]="compraAddCosto"></div>
+                </div>
+                <div class="button-row"><button type="button" class="secondary small-btn" (click)="agregarItemCompra()">+ Agregar ítem</button></div>
+              }
+              @for (it of compraItems; track $index) {
+                <div class="ticket-line" style="margin-top:8px;">
+                  <div class="ticket-row">
+                    <span><b>{{nombreInsumo(it.idInsumo)}}</b> · {{it.cantidad}} × S/ {{it.costoUnitario}}</span>
+                    <button type="button" class="icon-btn danger-btn small-btn" (click)="quitarItemCompra($index)">Quitar</button>
+                  </div>
+                </div>
+              }
+              <div class="button-row"><button type="button" class="primary" style="width:100%;" (click)="createPurchase()" [disabled]="busy() || compraItems.length === 0">Registrar Compra</button></div>
+            </div>
+            <div class="panel">
+              <h3>Historial de compras</h3>
+              <div class="table-wrap"><table><thead><tr><th>ID</th><th>PROVEEDOR</th><th>DOCUMENTO</th><th>TOTAL</th><th>FECHA</th></tr></thead><tbody>
+                @for (r of filtered; track $index) {
+                  <tr><td>{{value(r,'idCompra','id')}}</td><td><b>{{r.proveedor}}</b></td><td>{{r.documento || '—'}}</td><td class="tnum">{{formatSoles(r.total)}}</td><td>{{horaLima(r.fecha)}}</td></tr>
+                } @empty { <tr><td colspan="5" class="empty">Sin compras registradas.</td></tr> }
+              </tbody></table></div>
+            </div>
+          </div>
+        } @else if (section() === 'mermas') {
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Registrar merma</h3>
+              @if (insumos().length === 0) {
+                <div class="info-strip warning-strip" style="justify-content:space-between; align-items:center;">
+                  <span>Primero registra insumos en Almacén para poder descontar mermas.</span>
+                  <button type="button" class="secondary small-btn" (click)="go('inventario')">Ir a Insumos →</button>
+                </div>
+              } @else {
+                <label>Insumo</label>
+                <select [(ngModel)]="mermaInsumoId">
+                  <option [ngValue]="0" disabled>Selecciona un insumo…</option>
+                  @for (ins of insumos(); track ins.idInsumo) { <option [ngValue]="ins.idInsumo">{{ins.nombre}} ({{ins.stockActual}} {{ins.unidad}})</option> }
+                </select>
+                <label>Cantidad mermada</label><input type="number" min="0.001" step="0.001" [(ngModel)]="mermaCantidad">
+                <label>Motivo *</label><textarea [(ngModel)]="mermaMotivo" placeholder="Ej. Vencido / Derrame"></textarea>
+                <div class="button-row"><button type="button" class="primary" (click)="createWaste()" [disabled]="busy()">Descontar Stock</button></div>
+              }
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Movimientos recientes</h3><button type="button" class="secondary small-btn" (click)="loadStockMovements()">Actualizar</button></div>
+              <div class="table-wrap"><table><thead><tr><th>FECHA</th><th>INSUMO</th><th>TIPO</th><th>CANT.</th><th>MOTIVO</th></tr></thead><tbody>
+                @for (r of filtered; track $index) {
+                  <tr><td>{{horaLima(r.fecha || r.creadoEn)}}</td><td>{{value(r,'nombreInsumo','idInsumo')}}</td><td><span class="pill">{{value(r,'tipoMovimiento','tipo')}}</span></td><td class="tnum">{{r.cantidad}}</td><td>{{r.motivo}}</td></tr>
+                } @empty { <tr><td colspan="5" class="empty">Sin movimientos.</td></tr> }
+              </tbody></table></div>
+            </div>
+          </div>
+        } @else if (section() === 'recetas') {

@@ -1550,3 +1550,780 @@ export class AppComponent implements OnDestroy {
         this.kdsBusyIds.set(this.kdsBusyIds().filter(x => x !== id));
         if (esErrorConexion(e)) {
           const acc: AccionPendienteSync = {
+            idLocal: `sync-PLATO-${id}`,
+            tipo: 'MARCAR_PLATO_LISTO',
+            llaveIdempotencia: `PLATO-${id}`,
+            descripcion: `Listo: ${l.nombre} (${ped?.codigoMesa || ''})`,
+            idPedido: ped?.idPedido ?? null,
+            codigoMesa: ped?.codigoMesa || '',
+            idDetalle: id
+          };
+          this.offlineBanner.set(true);
+          this.actualizarColaSync([...this.colaSync().filter(x => x.idLocal !== acc.idLocal), acc]);
+          this.success.set(`Sin conexión: '${l.nombre}' marcado LISTO (POR SINCRONIZAR).`);
+        } else {
+          this.error.set(extractErrorMessage(e, 'No se pudo marcar el plato listo.'));
+        }
+      }
+    });
+  }
+
+  markPedidoReady(p: Pedido): void {
+    if (p.idPedido <= 0) { this.error.set('El pedido aún espera sincronización.'); return; }
+    if (this.isKdsBusy(p.idPedido)) return;
+    this.clearAlerts();
+    this.kdsBusyIds.set([...this.kdsBusyIds(), p.idPedido]);
+    this.api.patch<any>(`/api/v1/pedidos/${p.idPedido}/listo-cocina`, null).subscribe({
+      next: res => {
+        this.kdsBusyIds.set(this.kdsBusyIds().filter(x => x !== p.idPedido));
+        const norm = res?.idPedido ? normalizePedido(res) : null;
+        this.cocinaPedidos.set(
+          this.cocinaPedidos().map(item =>
+            item.idPedido === p.idPedido
+              ? (norm ?? { ...item, estado: 'LISTO', lineas: item.lineas.map(x => (x.estado === 'ANULADO' ? x : { ...x, estado: 'LISTO' })) })
+              : item
+          )
+        );
+        this.success.set(`Pedido ${p.codigoMesa} marcado completamente LISTO.`);
+        this.loadCocinaKds(true);
+        if (this.puedeMesas) this.fetchSalonSilencioso();
+      },
+      error: e => {
+        this.kdsBusyIds.set(this.kdsBusyIds().filter(x => x !== p.idPedido));
+        if (esErrorConexion(e)) {
+          const acc: AccionPendienteSync = {
+            idLocal: `sync-PEDIDO-LISTO-${p.idPedido}`,
+            tipo: 'MARCAR_PEDIDO_LISTO',
+            llaveIdempotencia: `PEDIDO-LISTO-${p.idPedido}`,
+            descripcion: `Todo Listo ${p.codigoMesa}`,
+            idPedido: p.idPedido,
+            codigoMesa: p.codigoMesa
+          };
+          this.offlineBanner.set(true);
+          this.actualizarColaSync([...this.colaSync().filter(x => x.idLocal !== acc.idLocal), acc]);
+          this.success.set('Sin conexión: pedido marcado LISTO (POR SINCRONIZAR).');
+        } else {
+          this.error.set(extractErrorMessage(e, 'No se pudo marcar el pedido listo.'));
+        }
+      }
+    });
+  }
+
+  toggleDisponibilidadProducto(p: Producto): void {
+    const nuevo = !p.disponible;
+    this.api.patch('/api/v1/menu/disponibilidad', { idProducto: p.idProducto, disponible: nuevo, motivo: 'Actualización desde Web POS' }).subscribe({
+      next: () => {
+        this.success.set(nuevo ? `Plato "${p.nombre}" habilitado.` : `Plato "${p.nombre}" marcado agotado.`);
+        this.loadProductosTodosSilencioso();
+        if (this.section() === 'menu') this.loadSection();
+      },
+      error: e => {
+        if (esErrorConexion(e)) {
+          const acc: AccionPendienteSync = {
+            idLocal: `sync-DISP-${p.idProducto}`,
+            tipo: 'CAMBIAR_DISPONIBILIDAD',
+            llaveIdempotencia: `DISP-${p.idProducto}-${Date.now()}`,
+            descripcion: `${nuevo ? 'Habilitar' : 'Agotar'} ${p.nombre}`,
+            idProducto: p.idProducto,
+            disponible: nuevo
+          };
+          this.offlineBanner.set(true);
+          this.actualizarColaSync([...this.colaSync().filter(x => x.idLocal !== acc.idLocal), acc]);
+        } else {
+          this.error.set(extractErrorMessage(e, 'No se pudo cambiar disponibilidad.'));
+        }
+      }
+    });
+  }
+
+  // --- CAJA, CLIENTES SUNAT, SIMULADOR, PAGOS Y COMPROBANTES ---
+  openCash(): void {
+    const monto = Number(this.initialCash);
+    if (monto < 0) { this.error.set('El fondo inicial no puede ser negativo.'); return; }
+    this.call(
+      this.api.post('/api/v1/caja/apertura', { montoInicial: monto }),
+      r => {
+        this.cashShift.set(r);
+        this.cierreInfo.set(null);
+        this.loadCash();
+      },
+      `Turno de caja abierto con S/ ${monto.toFixed(2)}.`
+    );
+  }
+
+  closeCashModalOpen(): void {
+    this.arqueoReal = Number(this.cashShift()?.montoInicial || 0);
+    this.arqueoMotivo = 'CIERRE NORMAL';
+    this.cerrarCajaModal.set(true);
+  }
+
+  confirmCloseCash(): void {
+    this.call(
+      this.api.post('/api/v1/caja/cierre', { importeReal: Number(this.arqueoReal), motivo: this.arqueoMotivo || 'CIERRE NORMAL' }),
+      r => {
+        this.cashShift.set(null);
+        this.cierreInfo.set(r);
+        this.cerrarCajaModal.set(false);
+        this.loadCash();
+      },
+      'Turno de caja cerrado exitosamente con arqueo.'
+    );
+  }
+
+  cargarPedidoCajaPorId(): void {
+    const id = Number(String(this.buscarPedidoCajaId || '').trim());
+    if (!id || id <= 0) { this.error.set('Ingresa un ID de pedido válido.'); return; }
+    this.call(
+      this.api.get<any>(`/api/v1/pedidos/pendientes-cobro/${id}`),
+      r => this.seleccionarPedidoCaja(normalizePedido(r)),
+      'Cuenta cargada para cobro.'
+    );
+  }
+
+  seleccionarPedidoCaja(p: Pedido): void {
+    this.cajaPedido.set(p);
+    this.buscarPedidoCajaId = String(p.idPedido);
+    this.transaccionTarjeta.set(null);
+    this.efectivoRecibido = p.importeTotal.toFixed(2);
+    this.numOperacionDigital = '';
+    const halfCent = Math.floor(p.importeCentimos / 2);
+    this.mixtoEfectivo = (halfCent / 100).toFixed(2);
+    this.mixtoDigital = ((p.importeCentimos - halfCent) / 100).toFixed(2);
+    this.mixtoNumOp = '';
+    this.enviarWhatsAppCheck = false;
+    this.telefonoWhatsApp = '';
+    this.limpiarClienteCaja();
+  }
+
+  cambiarTipoDocCaja(tipo: 'DNI' | 'RUC' | 'Sin Doc'): void {
+    this.tipoDocCaja = tipo;
+    this.numDocCaja = '';
+    this.razonSocialCaja = '';
+    this.direccionCaja = '';
+    this.correoCaja = '';
+    this.limpiarClienteCaja();
+  }
+
+  limpiarClienteCaja(): void {
+    if (this.lookupDebounce) clearTimeout(this.lookupDebounce);
+    this.clienteEncontrado.set(null);
+    this.clienteAviso.set('');
+    this.buscandoCliente.set(false);
+  }
+
+  onNumDocCajaInput(val: string): void {
+    const maxLen = this.tipoDocCaja === 'DNI' ? 8 : 11;
+    const clean = val.replace(/\D/g, '').slice(0, maxLen);
+    if (clean !== this.numDocCaja && this.clienteEncontrado()) {
+      this.razonSocialCaja = '';
+      this.direccionCaja = '';
+    }
+    this.numDocCaja = clean;
+    this.limpiarClienteCaja();
+    if (this.tipoDocCaja !== 'Sin Doc' && clean.length === maxLen) {
+      this.lookupDebounce = window.setTimeout(() => this.buscarClienteSunatCaja(), 260);
+    }
+  }
+
+  buscarClienteSunatCaja(): void {
+    if (this.tipoDocCaja === 'Sin Doc') return;
+    const reqLen = this.tipoDocCaja === 'DNI' ? 8 : 11;
+    if (this.numDocCaja.length !== reqLen) { this.error.set(`El ${this.tipoDocCaja} debe tener ${reqLen} dígitos.`); return; }
+    this.buscandoCliente.set(true);
+    this.clienteAviso.set('');
+    this.api.get<any>(`/api/v1/clientes/${this.tipoDocCaja}/${this.numDocCaja}`).subscribe({
+      next: cli => {
+        this.buscandoCliente.set(false);
+        this.clienteEncontrado.set(cli);
+        const nom = cli?.razonSocial || cli?.nombreCompleto || '';
+        if (nom) this.razonSocialCaja = nom;
+        if (cli?.direccion) this.direccionCaja = cli.direccion;
+        if (cli?.correo) this.correoCaja = cli.correo;
+        this.success.set(`Cliente encontrado (${cli?.origenDatos || 'SUNAT'}): ${nom}`);
+      },
+      error: e => {
+        this.buscandoCliente.set(false);
+        this.clienteEncontrado.set(null);
+        this.clienteAviso.set(e?.status === 404 ? 'No registrado en padrón. Ingresa los datos manualmente.' : extractErrorMessage(e, 'No se pudo consultar el documento.'));
+      }
+    });
+  }
+
+  guardarClienteCajaSilencioso(): void {
+    if (this.tipoDocCaja === 'Sin Doc' || !this.numDocCaja || !this.razonSocialCaja.trim()) return;
+    this.call(
+      this.api.put('/api/v1/clientes', {
+        tipoDocumento: this.tipoDocCaja,
+        numeroDocumento: this.numDocCaja,
+        nombreCompleto: this.razonSocialCaja.trim(),
+        razonSocial: this.razonSocialCaja.trim(),
+        direccion: this.direccionCaja.trim(),
+        correo: this.correoCaja.trim()
+      }),
+      () => {},
+      'Cliente guardado en BD local.'
+    );
+  }
+
+  get vueltoEfectivo(): number {
+    const ped = this.cajaPedido();
+    if (!ped) return 0;
+    return Math.max(0, toNumber(this.efectivoRecibido, 0) - ped.importeTotal);
+  }
+
+  setPresetEfectivo(preset: string): void {
+    const ped = this.cajaPedido();
+    if (!ped) return;
+    this.efectivoRecibido = preset === 'Exacto' ? ped.importeTotal.toFixed(2) : preset;
+  }
+
+  generarRefUnica(destino: 'digital' | 'mixto'): void {
+    const ref = String((Date.now() % 90000000) + 10000000);
+    if (destino === 'digital') this.numOperacionDigital = ref;
+    else this.mixtoNumOp = ref;
+  }
+
+  setPresetTarjeta(tipo: 'visa' | 'mc'): void {
+    if (tipo === 'visa') {
+      this.cardTest.numeroTarjeta = '4532 0151 1283 0366';
+      this.cardTest.titular = 'RANDY HUAMAN';
+    } else {
+      this.cardTest.numeroTarjeta = '5412 7512 3412 3456';
+      this.cardTest.titular = 'EMANUEL JANAMPA';
+    }
+    this.transaccionTarjeta.set(null);
+  }
+
+  simulateCard(): void {
+    const payload = {
+      numeroTarjeta: String(this.cardTest.numeroTarjeta || '').replace(/[\s-]/g, ''),
+      mesVencimiento: Number(this.cardTest.mesVencimiento),
+      anioVencimiento: Number(this.cardTest.anioVencimiento),
+      cvv: String(this.cardTest.cvv || '').trim(),
+      titular: String(this.cardTest.titular || '').trim().toUpperCase()
+    };
+    this.call(
+      this.api.post<any>('/api/v1/caja/simulador-tarjeta', payload),
+      r => {
+        if (!r?.aprobado && !r?.aprobada) {
+          this.transaccionTarjeta.set(null);
+          this.error.set(r?.mensaje || 'Transacción rechazada.');
+          return;
+        }
+        this.transaccionTarjeta.set(r);
+        this.numOperacionDigital = r.numeroOperacion || '';
+      },
+      'Tarjeta aprobada en Simulador POS.'
+    );
+  }
+
+  dividirMixto5050(): void {
+    const ped = this.cajaPedido();
+    if (!ped) return;
+    const halfCent = Math.floor(ped.importeCentimos / 2);
+    const restCent = ped.importeCentimos - halfCent;
+    this.mixtoEfectivo = (halfCent / 100).toFixed(2);
+    this.mixtoDigital = (restCent / 100).toFixed(2);
+    if (!this.mixtoNumOp) this.generarRefUnica('mixto');
+  }
+
+  onMixtoEfectivoChange(val: string): void {
+    this.mixtoEfectivo = val;
+    const ped = this.cajaPedido();
+    const d = toNumber(val, -1);
+    if (ped && d >= 0 && d <= ped.importeTotal) {
+      this.mixtoDigital = (ped.importeTotal - d).toFixed(2);
+    }
+  }
+
+  get diferenciaMixto(): number {
+    const ped = this.cajaPedido();
+    if (!ped) return 0;
+    return ped.importeTotal - (toNumber(this.mixtoEfectivo, 0) + toNumber(this.mixtoDigital, 0));
+  }
+
+  get mixtoCuadreOk(): boolean {
+    const ped = this.cajaPedido();
+    if (!ped) return false;
+    return Math.abs(this.diferenciaMixto) < 0.05;
+  }
+
+  get docCajaValido(): boolean {
+    if (this.tipoDocCaja === 'RUC') {
+      return this.numDocCaja.length === 11 && !!this.razonSocialCaja.trim() && !!this.direccionCaja.trim();
+    }
+    if (this.tipoDocCaja === 'DNI') {
+      return this.numDocCaja.length === 8 && !!this.razonSocialCaja.trim();
+    }
+    return true;
+  }
+
+  get pagoCajaValido(): boolean {
+    const ped = this.cajaPedido();
+    if (!ped) return false;
+    if (this.metodoPago === 'Efectivo') return toNumber(this.efectivoRecibido, 0) >= ped.importeTotal;
+    if (this.metodoPago === 'Yape' || this.metodoPago === 'Plin') return !!this.numOperacionDigital.trim();
+    if (this.metodoPago === 'Tarjeta') return !!(this.transaccionTarjeta()?.aprobado || this.transaccionTarjeta()?.aprobada);
+    return this.mixtoCuadreOk && (toNumber(this.mixtoDigital, 0) <= 0 || !!this.mixtoNumOp.trim());
+  }
+
+  get faltanteCobroCaja(): string {
+    const ped = this.cajaPedido();
+    if (!ped) return 'Selecciona una cuenta pendiente.';
+    if (this.tipoDocCaja === 'RUC' && (this.numDocCaja.length !== 11 || !this.razonSocialCaja.trim() || !this.direccionCaja.trim())) {
+      return 'Completa RUC (11 dígitos), Razón Social y Dirección Fiscal.';
+    }
+    if (this.tipoDocCaja === 'DNI' && (this.numDocCaja.length !== 8 || !this.razonSocialCaja.trim())) {
+      return 'Completa los 8 dígitos del DNI y el Nombre Completo (o elige Boleta Sin Doc).';
+    }
+    if (this.metodoPago === 'Efectivo' && toNumber(this.efectivoRecibido, 0) < ped.importeTotal) {
+      return `El efectivo recibido debe ser al menos ${dinero(ped.importeCentimos)}.`;
+    }
+    if ((this.metodoPago === 'Yape' || this.metodoPago === 'Plin') && !this.numOperacionDigital.trim()) {
+      return `Ingresa o genera el N° de operación ${this.metodoPago}.`;
+    }
+    if (this.metodoPago === 'Tarjeta' && !(this.transaccionTarjeta()?.aprobado || this.transaccionTarjeta()?.aprobada)) {
+      return 'Primero valida la tarjeta en el terminal POS.';
+    }
+    if (this.metodoPago === 'Mixto') {
+      if (!this.mixtoCuadreOk) return 'Ajusta los montos de Efectivo y Digital para cubrir el 100%.';
+      if (toNumber(this.mixtoDigital, 0) > 0 && !this.mixtoNumOp.trim()) return `Ingresa el N° de operación ${this.mixtoMetodo}.`;
+    }
+    return '';
+  }
+
+  private ultimosCuatroParaMetodo(op: string, isTarjeta = false): string {
+    if (isTarjeta) {
+      const fromCard = String(this.transaccionTarjeta()?.ultimosCuatroDigitos || '').replace(/\D/g, '');
+      if (fromCard.length === 4) return fromCard;
+    }
+    const digits = String(op || '').replace(/\D/g, '');
+    return (digits.slice(-4) || '0000').padStart(4, '0');
+  }
+
+  cobrarYEmitir(): void {
+    this.clearAlerts();
+    const turno = this.cashShift();
+    const ped = this.cajaPedido();
+    if (!turno) { this.error.set('Debes abrir un turno de caja primero.'); return; }
+    if (!ped || ped.idPedido <= 0) { this.error.set('Selecciona una comanda sincronizada antes de cobrar.'); return; }
+    const falta = this.faltanteCobroCaja;
+    if (falta) { this.error.set(falta); return; }
+
+    const metParam = this.metodoPago.toUpperCase();
+    const key = `WEB-PAGO-${ped.idPedido}-${turno.idTurno}`;
+    const efecRec = toNumber(this.efectivoRecibido, ped.importeTotal);
+    const opDig = this.metodoPago === 'Tarjeta' ? String(this.transaccionTarjeta()?.numeroOperacion || '') : this.numOperacionDigital.trim();
+    const ult4 = this.ultimosCuatroParaMetodo(opDig, this.metodoPago === 'Tarjeta');
+    const ult4Mix = this.ultimosCuatroParaMetodo(this.mixtoNumOp, false);
+    const partesMix = [
+      ...(toNumber(this.mixtoEfectivo, 0) > 0 ? [{ metodo: 'EFECTIVO', importe: toNumber(this.mixtoEfectivo, 0) }] : []),
+      ...(toNumber(this.mixtoDigital, 0) > 0
+        ? [{
+            metodo: this.mixtoMetodo.toUpperCase(),
+            importe: toNumber(this.mixtoDigital, 0),
+            numeroOperacion: this.mixtoNumOp.trim(),
+            ultimosCuatroDigitos: ult4Mix
+          }]
+        : [])
+    ];
+
+    const payReq =
+      metParam === 'EFECTIVO'
+        ? this.api.post<any>('/api/v1/caja/cobrar', { idPedido: ped.idPedido, importeRecibido: efecRec, idempotencia: key, idTurnoCaja: turno.idTurno, importeTotal: ped.importeTotal })
+        : metParam === 'MIXTO'
+          ? this.api.post<any>('/api/v1/caja/cobrar-mixto', { idPedido: ped.idPedido, idempotencia: key, idTurnoCaja: turno.idTurno, partes: partesMix })
+          : this.api.post<any>('/api/v1/caja/cobrar-digital', { idPedido: ped.idPedido, metodo: metParam, numeroOperacion: opDig, ultimosCuatroDigitos: ult4, idempotencia: key, idTurnoCaja: turno.idTurno, importeTotal: ped.importeTotal });
+
+    this.busy.set(true);
+    payReq.subscribe({
+      next: pago => {
+        this.liberarMesaLocal(ped.idPedido, ped.idMesa);
+        const tipoComp = this.tipoDocCaja === 'RUC' ? 'FACTURA' : 'BOLETA';
+        const nomClean = this.razonSocialCaja.trim();
+        const numClean = this.numDocCaja.trim();
+        const modalidad =
+          tipoComp === 'FACTURA' && nomClean ? 'MANUAL'
+            : tipoComp === 'FACTURA' ? 'RUC'
+              : this.tipoDocCaja === 'Sin Doc' || (!numClean && !nomClean) ? 'SIN_DATOS'
+                : nomClean ? 'MANUAL'
+                  : this.tipoDocCaja;
+
+        const reqComp: SolicitudEmitirComprobante = {
+          idPedido: ped.idPedido,
+          idPago: Number(pago.idPago),
+          modalidad,
+          tipoComprobante: tipoComp,
+          tipoDocumento: modalidad === 'SIN_DATOS' || !numClean ? null : this.tipoDocCaja,
+          numeroDocumento: numClean || null,
+          nombreCompleto: nomClean || null,
+          direccion: this.direccionCaja.trim() || null,
+          correo: this.correoCaja.trim() || null,
+          telefono: this.telefonoWhatsApp.trim() || null
+        };
+        this.guardarEmisionPendiente(reqComp);
+        this.api.post<any>('/api/v1/comprobantes/emitir', reqComp).subscribe({
+          next: cpe => {
+            const norm = normalizeComprobante(cpe);
+            this.actualizarEmisionPendiente(reqComp, norm);
+            this.comprobanteEmitido.set(norm);
+            this.busy.set(false);
+            this.success.set(`Cobro #${pago.idPago} y comprobante ${norm.numeroFinal} emitidos.`);
+            if (this.enviarWhatsAppCheck && this.telefonoWhatsApp.trim()) {
+              this.enviarWhatsAppTicket(ped.idPedido, this.telefonoWhatsApp.trim());
+            }
+            this.loadCash();
+          },
+          error: eCpe => {
+            this.busy.set(false);
+            this.success.set(`Pago #${pago.idPago} registrado. Comprobante pendiente: ${extractErrorMessage(eCpe, '')}`);
+            this.loadCash();
+          }
+        });
+      },
+      error: e => {
+        this.busy.set(false);
+        if (esErrorConexion(e)) {
+          const acc: AccionPendienteSync = {
+            idLocal: `sync-${key}`,
+            tipo: 'COBRAR_PEDIDO',
+            llaveIdempotencia: key,
+            descripcion: `Cobro ${ped.codigoMesa} (${metParam} S/ ${ped.importeTotal.toFixed(2)})`,
+            idMesa: ped.idMesa,
+            codigoMesa: ped.codigoMesa,
+            idPedido: ped.idPedido,
+            idTurnoCaja: turno.idTurno,
+            metodoPago: metParam,
+            recibidoEfectivo: efecRec,
+            totalPedido: ped.importeTotal,
+            operacionDigital: opDig,
+            ultimos4Digital: ult4,
+            partesMixto: partesMix.map(x => ({ metodo: x.metodo, importe: x.importe, operacion: (x as any).numeroOperacion || null })),
+            emitirSunat: true,
+            tipoComprobante: this.tipoDocCaja === 'RUC' ? 'FACTURA' : 'BOLETA',
+            tipoDoc: this.tipoDocCaja,
+            numDoc: this.numDocCaja,
+            razonSocial: this.razonSocialCaja,
+            direccion: this.direccionCaja,
+            correo: this.correoCaja,
+            telefonoWhatsapp: this.telefonoWhatsApp,
+            enviarWhatsapp: this.enviarWhatsAppCheck
+          };
+          this.liberarMesaLocal(ped.idPedido, ped.idMesa);
+          this.offlineBanner.set(true);
+          this.actualizarColaSync([...this.colaSync().filter(x => x.idLocal !== acc.idLocal), acc]);
+          this.success.set('Sin conexión: cobro guardado en cola para sincronizar.');
+        } else {
+          this.error.set(extractErrorMessage(e, 'No se pudo procesar el cobro.'));
+        }
+      }
+    });
+  }
+
+  cerrarComprobanteModal(): void {
+    this.comprobanteEmitido.set(null);
+    this.whatsappResultado.set(null);
+  }
+
+  recuperarComprobantePendiente(sol: SolicitudEmitirComprobante): void {
+    this.call(
+      this.api.post<any>('/api/v1/comprobantes/emitir', sol),
+      r => {
+        const norm = normalizeComprobante(r);
+        this.actualizarEmisionPendiente(sol, norm);
+        this.comprobanteEmitido.set(norm);
+      },
+      'Comprobante recuperado.'
+    );
+  }
+
+  reenviarSunatModal(idComprobante: number): void {
+    this.call(
+      this.api.post<any>(`/api/v1/comprobantes/${idComprobante}/reenviar`, {}),
+      r => this.comprobanteEmitido.set(normalizeComprobante(r)),
+      'Reenvío a SUNAT Beta procesado.'
+    );
+  }
+
+  enviarWhatsAppTicket(idPedido?: number | string | null, telRaw?: string | null): void {
+    const id = Number(idPedido);
+    if (!Number.isFinite(id) || id <= 0) { this.error.set('Ingresa un ID de pedido válido para WhatsApp.'); return; }
+    const tel = String(telRaw || '').replace(/[^\d+]/g, '');
+    if (tel.replace(/\D/g, '').length < 9) { this.error.set('Ingresa un número de WhatsApp válido (9-15 dígitos).'); return; }
+    this.api.post<any>('/api/v1/tickets/whatsapp', { idPedido: id, telefono: tel }).subscribe({
+      next: res => {
+        this.whatsappResultado.set(res);
+        if (res?.estado === 'ENVIADO') this.success.set(`PDF ${res.archivoPdf || ''} enviado por WhatsApp.`);
+        else this.error.set(res?.detalle || res?.mensaje || 'Revisa la configuración WhatsApp en servidor.');
+      },
+      error: e => this.error.set(extractErrorMessage(e, 'No se pudo enviar por WhatsApp.'))
+    });
+  }
+
+  abrirPdfComprobante(idComprobante: number, numero: string, soloDescargar = false): void {
+    this.busy.set(true);
+    this.api.download(`/api/v1/comprobantes/${idComprobante}/pdf`, 'application/pdf').subscribe({
+      next: blob => {
+        this.busy.set(false);
+        const filename = `${numero || 'comprobante-' + idComprobante}.pdf`;
+        if (soloDescargar) {
+          this.saveBlob(blob, filename);
+        } else {
+          this.closePdfPreview();
+          const rawUrl = URL.createObjectURL(blob);
+          this.pdfPreview.set({
+            nombre: filename,
+            rawUrl,
+            url: this.sanitizer.bypassSecurityTrustResourceUrl(rawUrl),
+            blob
+          });
+        }
+      },
+      error: e => {
+        this.busy.set(false);
+        this.error.set(extractErrorMessage(e, 'No se pudo descargar el PDF 80mm.'));
+      }
+    });
+  }
+
+  closePdfPreview(): void {
+    const prev = this.pdfPreview();
+    if (prev) {
+      URL.revokeObjectURL(prev.rawUrl);
+      this.pdfPreview.set(null);
+    }
+  }
+
+  printPdfPreview(): void {
+    const iframe = document.getElementById('pdf-preview-frame') as HTMLIFrameElement | null;
+    iframe?.contentWindow?.focus();
+    iframe?.contentWindow?.print();
+  }
+
+  // --- SINCRONIZACIÓN DE COLA OFFLINE ---
+  private actualizarColaSync(nueva: AccionPendienteSync[]): void {
+    const usr = String(this.user()?.codigoTrabajador || '');
+    this.colaSync.set(nueva);
+    if (usr) this.offline.guardarColaSync(this.api.baseUrl(), usr, nueva);
+    this.applySnapshotWithQueue(
+      {
+        mesas: this.mesas(),
+        pedidosSalon: this.pedidosSalon(),
+        cocina: this.cocinaPedidos(),
+        pendientesCobro: this.pendientesCobro(),
+        productos: this.productos(),
+        productosTodos: this.productosTodos()
+      },
+      nueva
+    );
+  }
+
+  descartarAccionSync(idLocal: string): void {
+    this.actualizarColaSync(this.colaSync().filter(x => x.idLocal !== idLocal));
+    this.success.set('Operación pendiente descartada.');
+  }
+
+  async sincronizarPendientes(silencioso = false): Promise<void> {
+    if (this.syncLock || this.colaSync().length === 0) return;
+    this.syncLock = true;
+    this.offline.syncing.set(true);
+    const items = [...this.colaSync()];
+    let pendientes = [...items];
+    let ok = 0;
+
+    for (const acc of items) {
+      try {
+        if (acc.tipo === 'ENVIAR_PEDIDO_MOZO') {
+          await lastValueFrom(this.api.post('/api/v1/pedidos/sincronizar', {
+            idMesa: acc.idMesa,
+            observaciones: acc.observaciones || '',
+            detalles: (acc.lineas || []).map(l => this.toDetallePayload(l)),
+            idempotencia: acc.llaveIdempotencia,
+            enviarACocina: true,
+            fechaRegistroOffline: acc.fechaRegistroOffline
+          }));
+        } else if (acc.tipo === 'MARCAR_PLATO_LISTO') {
+          await lastValueFrom(this.api.patch(`/api/v1/pedidos/detalle/${acc.idDetalle}`, null));
+        } else if (acc.tipo === 'MARCAR_PEDIDO_LISTO') {
+          await lastValueFrom(this.api.patch(`/api/v1/pedidos/${acc.idPedido}/listo-cocina`, null));
+        } else if (acc.tipo === 'CAMBIAR_DISPONIBILIDAD') {
+          await lastValueFrom(this.api.patch('/api/v1/menu/disponibilidad', { idProducto: acc.idProducto, disponible: acc.disponible }));
+        } else if (acc.tipo === 'COBRAR_PEDIDO') {
+          if (acc.metodoPago === 'EFECTIVO') {
+            await lastValueFrom(this.api.post('/api/v1/caja/cobrar', { idPedido: acc.idPedido, importeRecibido: acc.recibidoEfectivo, idempotencia: acc.llaveIdempotencia, idTurnoCaja: acc.idTurnoCaja, importeTotal: acc.totalPedido }));
+          } else if (acc.metodoPago === 'MIXTO') {
+            await lastValueFrom(
+              this.api.post('/api/v1/caja/cobrar-mixto', {
+                idPedido: acc.idPedido,
+                idempotencia: acc.llaveIdempotencia,
+                idTurnoCaja: acc.idTurnoCaja,
+                partes: (acc.partesMixto || []).map(x =>
+                  x.metodo === 'EFECTIVO'
+                    ? { metodo: x.metodo, importe: x.importe }
+                    : {
+                        metodo: x.metodo,
+                        importe: x.importe,
+                        numeroOperacion: x.operacion || '',
+                        ultimosCuatroDigitos: this.ultimosCuatroParaMetodo(x.operacion || '', false)
+                      }
+                )
+              })
+            );
+          } else {
+            await lastValueFrom(
+              this.api.post('/api/v1/caja/cobrar-digital', {
+                idPedido: acc.idPedido,
+                metodo: acc.metodoPago,
+                numeroOperacion: acc.operacionDigital,
+                ultimosCuatroDigitos: acc.ultimos4Digital || this.ultimosCuatroParaMetodo(acc.operacionDigital || '', false),
+                idempotencia: acc.llaveIdempotencia,
+                idTurnoCaja: acc.idTurnoCaja,
+                importeTotal: acc.totalPedido
+              })
+            );
+          }
+        }
+        pendientes = pendientes.filter(x => x.idLocal !== acc.idLocal);
+        ok++;
+      } catch (e: any) {
+        if (esErrorConexion(e)) {
+          this.offlineBanner.set(true);
+          break;
+        }
+        pendientes = pendientes.map(x => (x.idLocal === acc.idLocal ? { ...x, ultimoError: extractErrorMessage(e) } : x));
+      }
+    }
+
+    this.actualizarColaSync(pendientes);
+    this.offline.syncing.set(false);
+    this.syncLock = false;
+    if (ok > 0) {
+      this.offlineBanner.set(false);
+      this.recargarOperacionEnVivo(false);
+      if (!silencioso || pendientes.length === 0) this.success.set(`Sincronizado: ${ok} operación(es) aplicadas al servidor.`);
+    } else if (!silencioso && pendientes.length === 0) {
+      this.success.set('Todo está sincronizado al día.');
+    }
+  }
+
+  private liberarMesaLocal(idPedido: number, idMesa?: number): void {
+    const mesaId = idMesa ?? this.cajaPedido()?.idMesa ?? this.selectedPedido()?.idMesa;
+    if (mesaId) {
+      this.mesas.set(this.mesas().map(m => (m.idMesa === mesaId ? { ...m, estado: 'LIBRE' } : m)));
+      const usr = String(this.user()?.codigoTrabajador || '');
+      const cleanB = this.borradores().filter(b => b.idMesa !== mesaId && b.idPedido !== idPedido);
+      this.borradores.set(cleanB);
+      if (usr) this.offline.guardarBorradores(this.api.baseUrl(), usr, cleanB);
+    }
+    this.pedidosSalon.set(this.pedidosSalon().filter(p => p.idPedido !== idPedido));
+    this.cocinaPedidos.set(this.cocinaPedidos().filter(p => p.idPedido !== idPedido));
+    this.pendientesCobro.set(this.pendientesCobro().filter(p => p.idPedido !== idPedido));
+    if (this.cajaPedido()?.idPedido === idPedido) this.cajaPedido.set(null);
+    if (this.selectedPedido()?.idPedido === idPedido) this.selectedPedido.set(null);
+  }
+
+  private guardarEmisionPendiente(sol: SolicitudEmitirComprobante): void {
+    const usr = String(this.user()?.codigoTrabajador || '');
+    const list = [...this.pendientesEmision().filter(x => x.idPago !== sol.idPago), sol];
+    this.pendientesEmision.set(list);
+    if (usr) this.offline.guardarEmisiones(this.api.baseUrl(), usr, list);
+  }
+
+  private actualizarEmisionPendiente(sol: SolicitudEmitirComprobante, cpe: any): void {
+    if (String(cpe?.estadoFinal || '').startsWith('PENDIENTE')) return;
+    const usr = String(this.user()?.codigoTrabajador || '');
+    const list = this.pendientesEmision().filter(x => x.idPago !== sol.idPago);
+    this.pendientesEmision.set(list);
+    if (usr) this.offline.guardarEmisiones(this.api.baseUrl(), usr, list);
+  }
+
+  // --- DESCUENTOS & ANULACIÓN ---
+  confirmarDescuentoModal(): void {
+    const p = this.descuentoModal();
+    if (!p) return;
+    if (!this.descuentoMotivo.trim()) { this.error.set('El motivo es obligatorio.'); return; }
+    this.call(
+      this.api.patch(`/api/v1/pedidos/${p.idPedido}/descuento`, { porcentaje: Number(this.descuentoPct), motivo: this.descuentoMotivo.trim() }),
+      res => {
+        const norm = normalizePedido(res);
+        if (this.cajaPedido()?.idPedido === p.idPedido) this.cajaPedido.set(norm);
+        if (this.selectedPedido()?.idPedido === p.idPedido) this.selectedPedido.set(norm);
+        this.descuentoModal.set(null);
+        if (this.section() === 'caja') this.loadCash();
+        else this.loadSalonYMesas();
+      },
+      'Descuento aplicado.'
+    );
+  }
+
+  confirmarAnularModal(): void {
+    const p = this.anularModal();
+    if (!p || !this.anularMotivo.trim()) return;
+    this.call(
+      this.api.post(`/api/v1/pedidos/${p.idPedido}/anular`, { motivo: this.anularMotivo.trim() }),
+      () => {
+        this.liberarMesaLocal(p.idPedido, p.idMesa);
+        this.anularModal.set(null);
+        this.anularMotivo = '';
+        if (this.section() === 'caja') this.loadCash();
+        else this.section.set('mesas');
+      },
+      'Pedido anulado correctamente.'
+    );
+  }
+
+  // --- GRUPOS DE MESAS ---
+  toggleGrupoMesa(idMesa: number): void {
+    this.groupSelectedIds = this.groupSelectedIds.includes(idMesa)
+      ? this.groupSelectedIds.filter(x => x !== idMesa)
+      : [...this.groupSelectedIds, idMesa];
+    if (this.groupSelectedIds.length > 0 && !this.groupSelectedIds.includes(Number(this.groupMainId))) {
+      this.groupMainId = this.groupSelectedIds[0];
+    }
+  }
+
+  createGroup(): void {
+    const ids =
+      this.groupSelectedIds.length >= 2
+        ? this.groupSelectedIds
+        : this.groupIds.split(',').map(x => Number(x.trim())).filter(x => Number.isInteger(x) && x > 0);
+    const main = this.groupMainId ?? Number(this.mainTableId);
+    if (ids.length < 2 || !main) {
+      this.error.set('Selecciona al menos dos mesas libres y la mesa principal.');
+      return;
+    }
+    this.call(this.api.post('/api/v1/mesas/grupos', { idsMesas: ids, idMesaPrincipal: main }), r => {
+      this.groupResult.set(r);
+      this.groupSelectedIds = [];
+      const gid = r?.idGrupoMesas ?? r?.idGrupo;
+      if (gid) this.groupId = String(gid);
+      this.loadSalonYMesas(false);
+    }, 'Mesas unidas correctamente.');
+  }
+
+  queryGroup(): void {
+    if (!Number(this.groupId)) { this.error.set('Ingresa el ID del grupo.'); return; }
+    this.call(this.api.get(`/api/v1/mesas/grupos/${Number(this.groupId)}`), r => this.groupResult.set(r), 'Grupo consultado.');
+  }
+
+  finishGroup(): void {
+    const gid = Number(this.groupId || this.groupResult()?.idGrupoMesas || this.groupResult()?.idGrupo);
+    if (!gid) { this.error.set('Ingresa o selecciona un grupo de mesas primero.'); return; }
+    this.call(this.api.patch(`/api/v1/mesas/grupos/${gid}/finalizar`, {}), r => {
+      this.groupResult.set(r);
+      this.loadSalonYMesas(false);
+    }, 'Unión de mesas finalizada.');
+  }
+
+  // --- ADMIN CRUD (MESAS, MENÚ, CATEGORÍAS, ESTACIONES, USUARIOS, INVENTARIO) ---
+  openCreate(): void {
+    this.editing.set(null);
+    const firstCatId = Number(this.categoriasAdmin()[0]?.idCategoria ?? 1);
+    const firstEstId = Number(this.estacionesLista()[0]?.idEstacion ?? 1);
+    switch (this.section()) {
+      case 'mesas': this.form = { codigoMesa: '', nombreArea: 'SALON', capacidad: 4 }; break;
+      case 'menu': this.form = { codigoProducto: '', nombre: '', descripcion: '', urlImagen: '', precioUnitario: 0, idCategoria: firstCatId, idEstacionCocina: firstEstId, tiempoPreparacionMinutos: 10, disponible: true, destacado: false, ordenVisualizacion: 0 }; break;
+      case 'categorias': this.form = { nombre: '', descripcion: '', areaNegocio: this.area, idCategoriaPadre: null, ordenVisualizacion: 0 }; break;
+      case 'estaciones': this.form = { nombre: '' }; break;
+      case 'usuarios': this.form = { codigoTrabajador: '', nombreCompleto: '', correo: '', clave: '', rol: 'MOZO' }; break;
+      case 'inventario': this.form = { codigo: '', nombre: '', unidad: 'kg', stockInicial: 10, stockMinimo: 2, costoUnitario: 5 }; break;

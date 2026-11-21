@@ -301,3 +301,56 @@ export function normalizePedido(raw: any): Pedido {
     codigoPedido: String(raw?.codigoPedido ?? `PED-${raw?.idPedido ?? 0}`),
     idMesa: Number(raw?.idMesa ?? 0),
     codigoMesa: String(raw?.codigoMesa ?? raw?.mesa ?? `M${raw?.idMesa ?? 0}`),
+    codigoMozo: String(raw?.codigoMozo ?? ''),
+    estado: String(raw?.estado ?? 'BORRADOR'),
+    importeCentimos: impCent,
+    importeTotal: impCent / 100,
+    observaciones: raw?.observaciones ?? null,
+    fechaEnvio: raw?.fechaEnvio ?? null,
+    fechaCreacion: raw?.fechaCreacion ?? null,
+    minutosTranscurridos: raw?.minutosTranscurridos != null ? Number(raw.minutosTranscurridos) : null,
+    nivelDemora: raw?.nivelDemora ?? null,
+    lineas
+  };
+}
+
+export function normalizeInsumo(raw: any): any {
+  const idInsumo = Number(raw?.idInsumo ?? raw?.id_insumo ?? raw?.id ?? 0);
+  const stockActual = toNumber(raw?.stockActual ?? raw?.stock_actual ?? raw?.stock, 0);
+  const stockMinimo = toNumber(raw?.stockMinimo ?? raw?.stock_minimo, 0);
+  const costoUnitario = toNumber(raw?.costoUnitario ?? raw?.costo_unitario, 0);
+  return {
+    ...raw,
+    idInsumo,
+    codigo: String(raw?.codigo ?? ''),
+    nombre: String(raw?.nombre ?? raw?.nombreInsumo ?? 'Insumo'),
+    unidad: String(raw?.unidad ?? raw?.unidadMedida ?? 'und'),
+    stockActual,
+    stockMinimo,
+    costoUnitario,
+    activo: raw?.activo !== false
+  };
+}
+
+export function normalizeComprobante(raw: any): any {
+  if (!raw) return null;
+  const serie = String(raw.serie || '');
+  const corr = raw.correlativo ?? raw.numero;
+  const fallbackNum = [serie, corr ? String(corr) : ''].filter(Boolean).join('-');
+  return {
+    ...raw,
+    idComprobante: Number(raw.idComprobante ?? 0),
+    idPedido: Number(raw.idPedido ?? 0),
+    idPago: Number(raw.idPago ?? 0),
+    tipoComprobante: String(raw.tipoComprobante ?? 'BOLETA'),
+    numeroFinal: String(raw.numeroCompleto || raw.numeroComprobante || fallbackNum || `CPE-${raw.idComprobante ?? ''}`),
+    hashFinal: String(raw.hashCpe || raw.codigoHash || ''),
+    qrFinal: String(raw.cadenaQr || raw.codigoQr || ''),
+    descripcionFinal: String(raw.descripcionCdr || raw.descripcionSunat || 'Consulta el estado de emisión del comprobante.'),
+    estadoFinal: String(raw.estadoSunat || raw.estado || 'PENDIENTE_FIRMA'),
+    receptorFinal: raw.denominacionReceptor || raw.nombreReceptor || null,
+    totalGravado: toNumber(raw.totalGravado, 0),
+    totalIgv: toNumber(raw.totalIgv, 0),
+    totalImporte: toNumber(raw.totalImporte, 0)
+  };
+}
