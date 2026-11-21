@@ -1329,3 +1329,88 @@
             </div>
           </div>
         } @else if (section() === 'recetas') {
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3>Recetas e Ingredientes por Plato</h3>
+                <p>Elige un producto de la carta y asigna qué insumos descuenta del inventario cada vez que se vende.</p>
+              </div>
+              <button type="button" class="primary" (click)="saveRecipe()" [disabled]="busy() || !recipeProductId">Guardar receta</button>
+            </div>
+
+            <div class="inline-form" style="margin-bottom:14px;">
+              <select [(ngModel)]="recipeProductId" style="min-width:260px;">
+                <option [ngValue]="0" disabled>Selecciona un plato…</option>
+                @for (p of productosTodos(); track p.idProducto) { <option [ngValue]="p.idProducto">#{{p.idProducto}} {{p.nombre}}</option> }
+              </select>
+              <button type="button" class="secondary small-btn" (click)="loadRecipe()" [disabled]="busy() || !recipeProductId">Consultar receta</button>
+            </div>
+
+            <hr>
+            @if (insumos().length === 0) {
+              <div class="info-strip warning-strip" style="justify-content:space-between; align-items:center;">
+                <span>Aún no tienes insumos creados en Almacén (ej. Pollo entero, Papa amarilla, Aceite).</span>
+                <button type="button" class="secondary small-btn" (click)="go('inventario')">Crear insumos →</button>
+              </div>
+            } @else {
+              <div class="inline-form">
+                <select [(ngModel)]="recipeAddInsumoId" style="min-width:240px;">
+                  <option [ngValue]="0" disabled>Selecciona un insumo…</option>
+                  @for (ins of insumos(); track ins.idInsumo) { <option [ngValue]="ins.idInsumo">{{ins.nombre}} ({{ins.unidad}})</option> }
+                </select>
+                <input type="number" min="0.001" step="0.01" [(ngModel)]="recipeAddCant" placeholder="Cantidad por plato" style="width:150px;">
+                <button type="button" class="secondary small-btn" (click)="addRecipeIngredient()">+ Agregar ingrediente</button>
+              </div>
+            }
+
+            <div style="margin-top:14px;">
+              @for (ing of recipeIngredients; track ing.idInsumo) {
+                <div class="ticket-line">
+                  <div class="ticket-row">
+                    <span><b>{{nombreInsumo(ing.idInsumo)}}</b></span>
+                    <div class="row-actions">
+                      <span class="pill info tnum">{{ing.cantidadPorPlato}} por plato</span>
+                      <button type="button" class="icon-btn danger-btn small-btn" (click)="removeRecipeIngredient(ing.idInsumo)">Quitar</button>
+                    </div>
+                  </div>
+                </div>
+              } @empty {
+                <div class="info-strip">Este plato todavía no tiene ingredientes asignados en pantalla. Consulta su receta o agrega insumos arriba.</div>
+              }
+            </div>
+          </div>
+        }
+
+        <!-- 10. PERSONAL, REPORTES, AUDITORÍA Y MI PERFIL -->
+        @else if (section() === 'usuarios') {
+          <div class="panel">
+            <div class="panel-head">
+              <div><h3>Personal del Restaurante</h3><p>Gestión de mozos, cocineros, cajeros y almaceneros.</p></div>
+              <div class="searchbox"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input [(ngModel)]="search" placeholder="Buscar trabajador…"></div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>NOMBRE</th><th>CORREO</th><th>ROL</th><th>ESTADO</th><th>ACCIONES</th></tr></thead><tbody>
+              @for (r of filtered; track r.idUsuario) {
+                <tr>
+                  <td><b>{{r.codigoTrabajador}}</b></td>
+                  <td>{{r.nombreCompleto}}</td>
+                  <td>{{r.correo || '—'}}</td>
+                  <td><span class="pill">{{r.rol}}</span></td>
+                  <td><span class="pill" [class.good]="r.activo !== false" [class.bad]="r.activo === false">{{r.activo === false ? 'Inactivo' : 'Activo'}}</span></td>
+                  <td><div class="row-actions">
+                    <button type="button" class="icon-btn" (click)="openEdit(r)">Editar</button>
+                    @if (r.idUsuario !== user()?.idUsuario) {
+                      <button type="button" class="icon-btn" (click)="toggleActive(r)">Estado</button>
+                      <button type="button" class="icon-btn danger-btn" (click)="deleteUser(r)">Baja</button>
+                    }
+                  </div></td>
+                </tr>
+              } @empty { <tr><td colspan="6" class="empty">No hay trabajadores.</td></tr> }
+            </tbody></table></div>
+          </div>
+        } @else if (section() === 'reportes') {
+          <div class="panel">
+            <div class="filters">
+              <div><label>Desde</label><input type="date" [(ngModel)]="from"></div>
+              <div><label>Hasta</label><input type="date" [(ngModel)]="to"></div>
+              <button type="button" class="primary" (click)="loadReports()">Consultar</button>
+              <button type="button" class="secondary" (click)="exportExcel()">Exportar Excel (.xlsx)</button>

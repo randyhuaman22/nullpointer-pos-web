@@ -2327,3 +2327,114 @@ export class AppComponent implements OnDestroy {
       case 'estaciones': this.form = { nombre: '' }; break;
       case 'usuarios': this.form = { codigoTrabajador: '', nombreCompleto: '', correo: '', clave: '', rol: 'MOZO' }; break;
       case 'inventario': this.form = { codigo: '', nombre: '', unidad: 'kg', stockInicial: 10, stockMinimo: 2, costoUnitario: 5 }; break;
+      default: this.form = {};
+    }
+    this.modal.set(true);
+  }
+
+  openEdit(row: any): void {
+    this.editing.set(row);
+    this.form = { ...row };
+    if (this.section() === 'usuarios') this.form.nuevaClave = '';
+    this.modal.set(true);
+  }
+
+  saveEntity(): void {
+    const s = this.section();
+    const f = this.form;
+    const row = this.editing();
+    let req: any;
+    if (s === 'mesas') {
+      const p = { codigoMesa: f.codigoMesa, nombreArea: f.nombreArea, capacidad: Number(f.capacidad) };
+      req = row ? this.api.put(`/api/v1/mesas/administracion/${this.rowId(row, 'idMesa')}`, p) : this.api.post('/api/v1/mesas/administracion', p);
+    } else if (s === 'menu') {
+      const p = { codigoProducto: f.codigoProducto || null, nombre: f.nombre, descripcion: f.descripcion || null, urlImagen: f.urlImagen || null, precioUnitario: Number(f.precioUnitario), idCategoria: Number(f.idCategoria), idEstacionCocina: Number(f.idEstacionCocina), tiempoPreparacionMinutos: Number(f.tiempoPreparacionMinutos || 0), disponible: !!f.disponible, destacado: !!f.destacado, ordenVisualizacion: Number(f.ordenVisualizacion || 0) };
+      req = row ? this.api.put(`/api/v1/menu/administracion/productos/${this.rowId(row, 'idProducto')}`, p) : this.api.post('/api/v1/menu/administracion/productos', p);
+    } else if (s === 'categorias') {
+      const p = { nombre: f.nombre, descripcion: f.descripcion || '', areaNegocio: f.areaNegocio || this.area, idCategoriaPadre: f.idCategoriaPadre ? Number(f.idCategoriaPadre) : null, ordenVisualizacion: Number(f.ordenVisualizacion || 0) };
+      req = row ? this.api.put(`/api/v1/menu/administracion/categorias/${this.rowId(row, 'idCategoria')}`, p) : this.api.post('/api/v1/menu/administracion/categorias', p);
+    } else if (s === 'estaciones') {
+      req = row ? this.api.put(`/api/v1/menu/administracion/estaciones/${this.rowId(row, 'idEstacion')}`, { nombre: f.nombre }) : this.api.post('/api/v1/menu/administracion/estaciones', { nombre: f.nombre });
+    } else if (s === 'usuarios') {
+      req = row
+        ? this.api.put(`/api/v1/administracion/usuarios/${this.rowId(row, 'idUsuario')}`, { nombreCompleto: f.nombreCompleto, correo: f.correo || '', rol: f.rol, nuevaClave: f.nuevaClave || null })
+        : this.api.post('/api/v1/administracion/usuarios', { codigoTrabajador: String(f.codigoTrabajador || '').toUpperCase(), nombreCompleto: f.nombreCompleto, correo: f.correo || null, clave: f.clave, rol: f.rol });
+    } else if (s === 'inventario') {
+      const p = row ? { codigo: f.codigo || '', nombre: f.nombre, unidad: f.unidad, stockMinimo: Number(f.stockMinimo), costoUnitario: Number(f.costoUnitario) } : { codigo: f.codigo || '', nombre: f.nombre, unidad: f.unidad, stockInicial: Number(f.stockInicial), stockMinimo: Number(f.stockMinimo), costoUnitario: Number(f.costoUnitario) };
+      req = row ? this.api.put(`/api/v1/inventario/insumos/${this.rowId(row, 'idInsumo')}`, p) : this.api.post('/api/v1/inventario/insumos', p);
+    }
+    if (!req) return;
+    this.call(req, () => { this.modal.set(false); this.loadSection(); }, row ? 'Cambios guardados.' : 'Registro creado.');
+  }
+
+  private rowId(row: any, key: string): any {
+    return row?.[key] ?? row?.id ?? row?.idMesa ?? row?.idProducto ?? row?.idCategoria ?? row?.idUsuario ?? row?.idInsumo;
+  }
+
+  toggleActive(row: any): void {
+    const s = this.section();
+    const active = row.activo !== false;
+    const id = this.rowId(row, s === 'mesas' ? 'idMesa' : s === 'menu' ? 'idProducto' : s === 'categorias' ? 'idCategoria' : s === 'estaciones' ? 'idEstacion' : s === 'usuarios' ? 'idUsuario' : 'idInsumo');
+    let req: any;
+    if (s === 'usuarios') req = this.api.patch(`/api/v1/administracion/usuarios/${id}/${active ? 'desactivar' : 'activar'}`, {});
+    else if (s === 'mesas') req = active ? this.api.delete(`/api/v1/mesas/administracion/${id}`) : this.api.patch(`/api/v1/mesas/administracion/${id}/restaurar`, {});
+    else if (s === 'menu') req = active ? this.api.delete(`/api/v1/menu/administracion/productos/${id}`) : this.api.patch(`/api/v1/menu/administracion/productos/${id}/restaurar`, {});
+    else if (s === 'categorias') req = active ? this.api.delete(`/api/v1/menu/administracion/categorias/${id}`) : this.api.patch(`/api/v1/menu/administracion/categorias/${id}/restaurar`, {});
+    else if (s === 'estaciones') req = active ? this.api.delete(`/api/v1/menu/administracion/estaciones/${id}`) : this.api.patch(`/api/v1/menu/administracion/estaciones/${id}/restaurar`, {});
+    else if (s === 'inventario') req = this.api.patch(`/api/v1/inventario/insumos/${id}/${active ? 'desactivar' : 'activar'}`, {});
+    if (req) this.call(req, () => this.loadSection(), active ? 'Registro desactivado lógicamente.' : 'Registro reactivado.');
+  }
+
+  tableMaintenance(row: any, action: 'fuera-servicio' | 'habilitar'): void {
+    this.call(this.api.patch(`/api/v1/mesas/administracion/${this.rowId(row, 'idMesa')}/${action}`, {}), () => this.loadSection(), 'Estado de mantenimiento actualizado.');
+  }
+
+  deleteUser(row: any): void {
+    if (!window.confirm(`¿Dar de baja lógicamente al usuario ${row.codigoTrabajador}?`)) return;
+    this.call(this.api.delete(`/api/v1/administracion/usuarios/${this.rowId(row, 'idUsuario')}`), () => this.loadSection(), 'Usuario dado de baja.');
+  }
+
+  private normalizeOptionGroups(raw: any): {
+    nombre: string;
+    obligatorio: boolean;
+    seleccionMinima: number;
+    seleccionMaxima: number;
+    ordenVisualizacion: number;
+    opciones: { nombre: string; precioAdicional: number; ordenVisualizacion: number }[];
+  }[] {
+    return this.array(raw).map((g, gi) => ({
+      nombre: String(g?.nombre ?? `Grupo ${gi + 1}`),
+      obligatorio: Boolean(g?.obligatorio),
+      seleccionMinima: Number(g?.seleccionMinima ?? (g?.obligatorio ? 1 : 0)),
+      seleccionMaxima: Math.max(1, Number(g?.seleccionMaxima ?? 1)),
+      ordenVisualizacion: Number(g?.ordenVisualizacion ?? gi + 1),
+      opciones: this.array(g?.opciones).map((o, oi) => ({
+        nombre: String(o?.nombre ?? ''),
+        precioAdicional: toNumber(o?.precioAdicional, 0),
+        ordenVisualizacion: Number(o?.ordenVisualizacion ?? oi + 1)
+      }))
+    }));
+  }
+
+  loadOptions(): void {
+    if (!Number(this.optionsProductId)) { this.error.set('Selecciona un producto del catálogo.'); return; }
+    this.call(
+      this.api.get(`/api/v1/menu/administracion/productos/${Number(this.optionsProductId)}/opciones`),
+      r => (this.optionGroups = this.normalizeOptionGroups(r)),
+      'Opciones del plato cargadas.'
+    );
+  }
+
+  addOptionGroup(): void {
+    this.optionGroups = [
+      ...this.optionGroups,
+      {
+        nombre: 'Nuevo grupo (ej. Presa o Guarnición)',
+        obligatorio: false,
+        seleccionMinima: 0,
+        seleccionMaxima: 1,
+        ordenVisualizacion: this.optionGroups.length + 1,
+        opciones: [{ nombre: 'Opción 1', precioAdicional: 0, ordenVisualizacion: 1 }]
+      }
+    ];
+  }
