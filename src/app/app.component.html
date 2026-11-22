@@ -1414,3 +1414,72 @@
               <div><label>Hasta</label><input type="date" [(ngModel)]="to"></div>
               <button type="button" class="primary" (click)="loadReports()">Consultar</button>
               <button type="button" class="secondary" (click)="exportExcel()">Exportar Excel (.xlsx)</button>
+            </div>
+            <h3>Curva de Flujo Operativo (Hora Perú UTC-5)</h3>
+            <div class="chart-bars">
+              @for (col of chartHorasData; track col.hora) {
+                <div class="chart-col">
+                  <span style="font-size:11px; font-weight:600; color:var(--muted);">{{col.peak ? 'Pico (' + col.pedidos + ')' : col.pedidos > 0 ? col.pedidos : ''}}</span>
+                  <div class="chart-bar" [class.peak]="col.peak" [class.empty-bar]="col.total <= 0" [style.height.px]="col.total > 0 ? col.heightPct : 6"></div>
+                  <span class="tnum" style="font-size:11px; font-weight:600;">{{col.hora < 10 ? '0' + col.hora : col.hora}}h</span>
+                </div>
+              }
+            </div>
+            <div class="totals-row" style="border-top:1px solid var(--line); padding-top:8px;">
+              <b>Pedidos totales: {{totalPedidosDia}}</b>
+              <b style="color:var(--green);" class="tnum">Facturado: {{formatSoles(totalFacturadoDia)}}</b>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Ventas por hora</h3>
+              <div class="table-wrap"><table><thead><tr><th>HORA</th><th>PEDIDOS</th><th>VENTAS</th></tr></thead><tbody>
+                @for (r of rows(); track $index) {
+                  <tr><td class="tnum">{{r.hora}}:00 hrs</td><td class="tnum">{{r.pedidos || r.cantidadPedidos || 0}}</td><td class="tnum"><b>{{formatSoles(r.total || r.totalVendido || r.importeTotal)}}</b></td></tr>
+                } @empty { <tr><td colspan="3" class="empty">Sin ventas en el periodo.</td></tr> }
+              </tbody></table></div>
+            </div>
+            <div class="panel">
+              <h3>Top Platos Populares</h3>
+              @for (pp of popularRows(); track $index) {
+                @let uni = toNum(pp.unidades || pp.unidadesVendidas || pp.cantidad);
+                <div style="margin-bottom: 12px;">
+                  <div class="totals-row"><b>#{{$index + 1}} {{pp.nombreProducto || pp.nombre_producto || pp.nombre}}</b><span class="pill">{{uni}} unid.</span></div>
+                  <div class="progress-track"><div class="progress-fill" [style.width.%]="(uni / maxPopularUnidades) * 100"></div></div>
+                </div>
+              } @empty { <div class="empty">Sin ranking registrado.</div> }
+            </div>
+          </div>
+        } @else if (section() === 'auditoria') {
+          <div class="panel">
+            <div class="filters">
+              <div><label>Origen</label><select [(ngModel)]="auditType"><option value="PEDIDOS">Pedidos</option><option value="USUARIOS">Usuarios</option><option value="CATALOGO">Catálogo</option><option value="INVENTARIO">Inventario</option></select></div>
+              <button type="button" class="primary" (click)="loadAudit()">Consultar auditoría</button>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>ACCIÓN</th><th>ENTIDAD</th><th>ACTOR</th><th>MOTIVO</th><th>FECHA</th></tr></thead><tbody>
+              @for (r of filtered; track $index) {
+                <tr>
+                  <td><span class="pill">{{r.accion}}</span></td>
+                  <td>{{value(r,'codigoPedido','nombre_entidad')}} #{{value(r,'idPedido','id_entidad')}}</td>
+                  <td>{{resolveActor(r.usuario || r.id_usuario_actor)}}</td>
+                  <td>{{r.motivo || '—'}}</td>
+                  <td class="tnum">{{horaLima(r.fechaHora || r.fecha_creacion)}}</td>
+                </tr>
+              } @empty { <tr><td colspan="5" class="empty">Sin registros de auditoría.</td></tr> }
+            </tbody></table></div>
+          </div>
+        } @else if (section() === 'perfil') {
+          <div class="panel narrow">
+            <div style="display:flex; align-items:center; gap:14px; margin-bottom:14px;">
+              <div class="avatar" style="width:48px; height:48px; font-size:18px;">{{(user()?.nombreCompleto || 'U').slice(0,1)}}</div>
+              <div><h3 style="margin:0;">{{user()?.nombreCompleto}}</h3><p class="sub" style="margin:2px 0 0;">Código: {{user()?.codigoTrabajador}} · Rol: {{role}}</p></div>
+            </div>
+            <hr>
+            <div class="totals-row"><span>Tema Visual:</span><button type="button" class="secondary small-btn" (click)="toggleDarkMode()">{{darkMode() ? 'Modo Oscuro KDS' : 'Modo Claro Bistro'}}</button></div>
+            <div class="totals-row" style="margin-top:10px;"><span>Sonido de Alertas:</span><button type="button" class="secondary small-btn" (click)="realtime.toggleSound()">{{realtime.soundEnabled() ? 'Activado' : 'Desactivado'}}</button></div>
+            <div class="totals-row" style="margin-top:10px;"><span>Notificaciones Navegador:</span><button type="button" class="secondary small-btn" (click)="realtime.testNotifications()">{{realtime.permissionState() === 'granted' ? 'Probar Alerta' : 'Activar Permiso'}}</button></div>
+            <div class="totals-row" style="margin-top:10px;"><span>Servidor Backend:</span><span class="tnum">{{api.baseUrl()}}</span></div>
+            <div class="button-row" style="margin-top:18px;"><button type="button" class="danger-outline" style="width:100%;" (click)="logout()">Cerrar Sesión</button></div>
+          </div>
+        }
+

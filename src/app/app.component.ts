@@ -2438,3 +2438,86 @@ export class AppComponent implements OnDestroy {
       }
     ];
   }
+
+  removeOptionGroup(index: number): void {
+    this.optionGroups = this.optionGroups.filter((_, i) => i !== index);
+  }
+
+  addOptionChoice(groupIndex: number): void {
+    this.optionGroups = this.optionGroups.map((g, i) =>
+      i !== groupIndex
+        ? g
+        : {
+            ...g,
+            opciones: [...g.opciones, { nombre: '', precioAdicional: 0, ordenVisualizacion: g.opciones.length + 1 }]
+          }
+    );
+  }
+
+  removeOptionChoice(groupIndex: number, choiceIndex: number): void {
+    this.optionGroups = this.optionGroups.map((g, i) =>
+      i !== groupIndex ? g : { ...g, opciones: g.opciones.filter((_, oi) => oi !== choiceIndex) }
+    );
+  }
+
+  saveOptions(): void {
+    if (!Number(this.optionsProductId)) { this.error.set('Selecciona un producto primero.'); return; }
+    const grupos = this.optionGroups
+      .filter(g => g.nombre.trim())
+      .map((g, gi) => ({
+        nombre: g.nombre.trim(),
+        obligatorio: Boolean(g.obligatorio),
+        seleccionMinima: g.obligatorio ? Math.max(1, Number(g.seleccionMinima || 1)) : Number(g.seleccionMinima || 0),
+        seleccionMaxima: Math.max(1, Number(g.seleccionMaxima || 1)),
+        ordenVisualizacion: gi + 1,
+        opciones: g.opciones
+          .filter(o => o.nombre.trim())
+          .map((o, oi) => ({
+            nombre: o.nombre.trim(),
+            precioAdicional: Math.max(0, toNumber(o.precioAdicional, 0)),
+            ordenVisualizacion: oi + 1
+          }))
+      }));
+    this.call(
+      this.api.put(`/api/v1/menu/administracion/productos/${Number(this.optionsProductId)}/opciones`, { grupos }),
+      r => (this.optionGroups = this.normalizeOptionGroups(r)),
+      'Opciones del plato guardadas.'
+    );
+  }
+
+  // --- INVENTARIO VISUAL (COMPRAS, MERMAS, RECETAS) ---
+  onSelectCompraInsumo(): void {
+    const ins = this.insumos().find(x => x.idInsumo === Number(this.compraAddInsumoId));
+    if (ins) this.compraAddCosto = ins.costoUnitario || 0;
+  }
+
+  agregarItemCompra(): void {
+    const id = Number(this.compraAddInsumoId);
+    if (!id || this.compraAddCant <= 0) return;
+    this.compraItems = [...this.compraItems, { idInsumo: id, cantidad: Number(this.compraAddCant), costoUnitario: Number(this.compraAddCosto) }];
+  }
+
+  quitarItemCompra(index: number): void {
+    this.compraItems = this.compraItems.filter((_, i) => i !== index);
+  }
+
+  nombreInsumo(id: number): string {
+    const found = this.insumos().find(x => x.idInsumo === id);
+    return found ? `${found.nombre} (${found.unidad})` : `Insumo #${id}`;
+  }
+
+  createPurchase(): void {
+    if (!this.compraProveedor.trim() || this.compraItems.length === 0) {
+      this.error.set('Ingresa el proveedor y agrega al menos un insumo.');
+      return;
+    }
+    this.call(
+      this.api.post('/api/v1/inventario/compras', {
+        proveedor: this.compraProveedor.trim(),
+        documento: this.compraDocumento.trim(),
+        observacion: this.compraObservacion.trim(),
+        items: this.compraItems
+      }),
+      () => {
+        this.compraItems = [];
+        this.compraProveedor = '';
