@@ -1483,3 +1483,54 @@
           </div>
         }
 
+        <footer>© 2026 Wendy's Food · NullPointer POS <span>Panel Web + Móvil · Sincronización en Vivo</span></footer>
+      </section>
+    </main>
+  </div>
+}
+
+<!-- TOASTS FLOTANTES (SIEMPRE VISIBLES AL HACER SCROLL) -->
+@if (logged() && (error() || success())) {
+  <div class="floating-toast-stack">
+    @if (error()) {
+      <div class="alert error floating-toast">{{error()}} <button type="button" (click)="error.set('')">×</button></div>
+    }
+    @if (success()) {
+      <div class="alert success floating-toast">{{success()}} <button type="button" (click)="success.set('')">×</button></div>
+    }
+  </div>
+}
+
+<!-- MODAL DE CONEXIÓN DE RED EN LOGIN -->
+@if (serverModal()) {
+  <div class="modal-backdrop" (click)="serverModal.set(false)"><div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><div><p class="eyebrow">AJUSTES DE CONEXIÓN</p><h2>Conexión de Red</h2></div><button type="button" class="icon-btn" (click)="serverModal.set(false)">×</button></div>
+    <label>Dirección URL del servidor Gateway</label>
+    <input [(ngModel)]="serverTemp" placeholder="http://localhost:8080">
+    <div class="pill-bar" style="margin-top:10px;">
+      <button type="button" class="chip-btn soft" (click)="serverTemp = 'http://localhost:8080'">Local (localhost:8080)</button>
+      <button type="button" class="chip-btn soft" (click)="serverTemp = 'http://192.168.1.6:8080'">Wi-Fi (192.168.1.6)</button>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="secondary" (click)="serverModal.set(false)">Cancelar</button>
+      <button type="button" class="primary" (click)="saveServerModal()">Guardar</button>
+    </div>
+  </div></div>
+}
+
+<!-- MODALES POS -->
+@if (opcionesModal(); as om) {
+  <div class="modal-backdrop" (click)="opcionesModal.set(null)"><div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><div><p class="eyebrow">PERSONALIZAR PLATO</p><h2>{{om.producto.nombre}}</h2></div><button type="button" class="icon-btn" (click)="opcionesModal.set(null)">×</button></div>
+    @for (g of om.grupos; track g.idGrupoOpcion) {
+      <label>{{g.nombre}} {{g.obligatorio ? '*' : ''}} (máx {{g.seleccionMaxima || 1}})</label>
+      <div class="pill-bar" style="flex-wrap:wrap;">
+        @for (op of g.opciones; track op.idOpcion) {
+          <button type="button" class="chip-btn soft" [class.active]="!!om.seleccion[op.idOpcion]" (click)="toggleOpcion(g, op)">
+            {{op.nombre}} {{toNum(op.precioAdicional) > 0 ? '(+' + formatSoles(op.precioAdicional) + ')' : ''}}
+          </button>
+        }
+      </div>
+    }
+    <label>Observación adicional</label>
+    <input [(ngModel)]="om.notas" placeholder="Ej. Poco ají, bien dorado">

@@ -2521,3 +2521,86 @@ export class AppComponent implements OnDestroy {
       () => {
         this.compraItems = [];
         this.compraProveedor = '';
+        this.compraDocumento = '';
+        this.compraObservacion = '';
+        this.loadSection();
+      },
+      'Compra de insumos ingresada.'
+    );
+  }
+
+  createWaste(): void {
+    if (!this.mermaInsumoId || this.mermaCantidad <= 0 || !this.mermaMotivo.trim()) {
+      this.error.set('Selecciona un insumo, cantidad válida y motivo.');
+      return;
+    }
+    this.call(
+      this.api.post('/api/v1/inventario/mermas', { idInsumo: Number(this.mermaInsumoId), cantidad: Number(this.mermaCantidad), motivo: this.mermaMotivo.trim() }),
+      () => { this.mermaMotivo = ''; this.loadSection(); },
+      'Merma registrada y stock descontado.'
+    );
+  }
+
+  loadRecipe(): void {
+    if (!Number(this.recipeProductId)) { this.error.set('Selecciona un producto.'); return; }
+    this.call(
+      this.api.get<any[]>(`/api/v1/inventario/recetas/${Number(this.recipeProductId)}`),
+      r => {
+        this.recipeIngredients = this.array(r).map(x => ({ idInsumo: Number(x.idInsumo), cantidadPorPlato: toNumber(x.cantidadPorPlato, 0) }));
+      },
+      'Receta consultada.'
+    );
+  }
+
+  addRecipeIngredient(): void {
+    if (!this.recipeAddInsumoId || this.recipeAddCant <= 0) {
+      this.error.set('Selecciona un insumo válido y una cantidad mayor a 0.');
+      return;
+    }
+    this.recipeIngredients = [...this.recipeIngredients.filter(x => x.idInsumo !== Number(this.recipeAddInsumoId)), { idInsumo: Number(this.recipeAddInsumoId), cantidadPorPlato: Number(this.recipeAddCant) }];
+  }
+
+  removeRecipeIngredient(idInsumo: number): void {
+    this.recipeIngredients = this.recipeIngredients.filter(x => x.idInsumo !== idInsumo);
+  }
+
+  saveRecipe(): void {
+    if (!Number(this.recipeProductId)) { this.error.set('Selecciona un producto.'); return; }
+    this.call(this.api.put(`/api/v1/inventario/recetas/${Number(this.recipeProductId)}`, this.recipeIngredients), r => {
+      this.recipeIngredients = this.array(r).map(x => ({ idInsumo: Number(x.idInsumo), cantidadPorPlato: toNumber(x.cantidadPorPlato, 0) }));
+    }, 'Receta guardada.');
+  }
+
+  requestStockAdjustment(row: any): void {
+    const stock = window.prompt('Nuevo stock contado:', String(row.stockActual ?? 0));
+    if (stock === null || stock.trim() === '' || Number(stock) < 0) return;
+    const reason = window.prompt('Motivo del ajuste:', 'Conteo físico en almacén');
+    if (!reason?.trim()) return;
+    this.call(this.api.post(`/api/v1/inventario/insumos/${row.idInsumo}/ajustes`, { nuevoStock: Number(stock), motivo: reason.trim() }), () => this.loadInventario(), 'Ajuste de stock registrado.');
+  }
+
+  loadInventoryAlerts(): void { this.call(this.api.get('/api/v1/inventario/alertas'), r => this.rows.set(this.array(r).map(normalizeInsumo)), 'Alertas consultadas.'); }
+  loadStockMovements(): void { this.call(this.api.get('/api/v1/inventario/movimientos'), r => this.rows.set(this.array(r)), 'Movimientos consultados.'); }
+  loadMissingSales(): void { this.call(this.api.get('/api/v1/inventario/faltantes-venta'), r => this.rows.set(this.array(r)), 'Faltantes de venta consultados.'); }
+
+  // --- REPORTES, CURVA POR HORA & AUDITORÍA ---
+  loadReports(): void {
+    this.call(
+      this.api.get('/api/v1/reportes/ventas-por-hora', { desde: this.from, hasta: this.to }),
+      r => this.rows.set(this.array(r)),
+      ''
+    );
+    this.api.get('/api/v1/reportes/platos-populares', { desde: this.from, hasta: this.to }).subscribe({
+      next: p => this.popularRows.set(this.array(p)),
+      error: () => {}
+    });
+  }
+
+  get chartHorasData(): { hora: number; pedidos: number; total: number; heightPct: number; peak: boolean }[] {
+    const byHour = new Map<number, { pedidos: number; total: number }>();
+    let maxTotal = 1;
+    let peakHour = -1;
+    let maxHourTotal = 0;
+    for (const r of this.rows()) {
+      const h = Number(r?.hora ?? 0);
+      const tot = toNumber(r?.total ?? r?.totalVendido ?? r?.importeTotal, 0);
