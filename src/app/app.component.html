@@ -1534,3 +1534,54 @@
     }
     <label>Observación adicional</label>
     <input [(ngModel)]="om.notas" placeholder="Ej. Poco ají, bien dorado">
+    <div class="modal-actions"><button type="button" class="secondary" (click)="opcionesModal.set(null)">Cancelar</button><button type="button" class="primary" (click)="confirmarOpcionesProducto()">Agregar a comanda</button></div>
+  </div></div>
+}
+
+@if (notaModal(); as nm) {
+  <div class="modal-backdrop" (click)="notaModal.set(null)"><div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2>Nota del Plato</h2><button type="button" class="icon-btn" (click)="notaModal.set(null)">×</button></div>
+    <input [(ngModel)]="nm.texto" placeholder="Ej. Sin ensalada, crema aparte">
+    <div class="modal-actions"><button type="button" class="secondary" (click)="notaModal.set(null)">Cancelar</button><button type="button" class="primary" (click)="guardarNotaLinea()">Guardar</button></div>
+  </div></div>
+}
+
+@if (confirmarEnvioModal()) {
+  <div class="modal-backdrop" (click)="confirmarEnvioModal.set(false)"><div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2>¿Enviar comanda a cocina?</h2><button type="button" class="icon-btn" (click)="confirmarEnvioModal.set(false)">×</button></div>
+    <p class="sub">La cocina recibirá la notificación instantánea con el listado de {{lineasComandaVisibles.length}} ítem(s) por {{formatCentimos(totalComandaCentimos)}}.</p>
+    <div class="modal-actions"><button type="button" class="secondary" (click)="confirmarEnvioModal.set(false)">Revisar</button><button type="button" class="primary" (click)="enviarComandaCocina()">Enviar a Cocina →</button></div>
+  </div></div>
+}
+
+@if (trasladoModal()) {
+  <div class="modal-backdrop" (click)="trasladoModal.set(false)"><div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2>Trasladar Comanda</h2><button type="button" class="icon-btn" (click)="trasladoModal.set(false)">×</button></div>
+    <label>Selecciona nueva mesa libre</label>
+    <select [(ngModel)]="trasladoDestinoId">
+      @for (m of mesasLibresTraslado; track m.idMesa) { <option [ngValue]="m.idMesa">{{m.codigoMesa}} · {{m.nombreArea}} ({{m.capacidad}} pers.)</option> }
+    </select>
+    <label>Motivo del traslado</label><input [(ngModel)]="trasladoMotivo">
+    <div class="modal-actions"><button type="button" class="secondary" (click)="trasladoModal.set(false)">Cancelar</button><button type="button" class="primary" [disabled]="!trasladoDestinoId" (click)="confirmarTrasladoMesa()">Confirmar Traslado</button></div>
+  </div></div>
+}
+
+@if (agotadosModal()) {
+  <div class="modal-backdrop" (click)="agotadosModal.set(false)"><div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2>Disponibilidad de Platos (Agotados)</h2><button type="button" class="icon-btn" (click)="agotadosModal.set(false)">×</button></div>
+    @for (p of (productosTodos().length > 0 ? productosTodos() : productos()); track p.idProducto) {
+      <div class="kds-line" style="margin-bottom:8px;">
+        <div><b>{{p.nombre}}</b><div class="sub" style="margin:0;">{{p.categoria}} · {{p.disponible ? 'Disponible' : 'AGOTADO'}}</div></div>
+        <button type="button" class="small-btn" [class.green-btn]="p.disponible" [class.danger-outline]="!p.disponible" (click)="toggleDisponibilidadProducto(p)">{{p.disponible ? 'Disponible' : 'Agotado'}}</button>
+      </div>
+    }
+    <div class="modal-actions"><button type="button" class="primary" (click)="agotadosModal.set(false)">Cerrar</button></div>
+  </div></div>
+}
+
+@if (cerrarCajaModal()) {
+  <div class="modal-backdrop" (click)="cerrarCajaModal.set(false)"><div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2>Arqueo y Cierre de Turno</h2><button type="button" class="icon-btn" (click)="cerrarCajaModal.set(false)">×</button></div>
+    <label>Efectivo Físico Contado (S/)</label><input type="number" step="0.01" [(ngModel)]="arqueoReal">
+    <label>Observaciones / Motivo</label><input [(ngModel)]="arqueoMotivo">
+    <div class="modal-actions"><button type="button" class="secondary" (click)="cerrarCajaModal.set(false)">Cancelar</button><button type="button" class="primary" (click)="confirmCloseCash()">Confirmar Cierre</button></div>

@@ -2604,3 +2604,59 @@ export class AppComponent implements OnDestroy {
     for (const r of this.rows()) {
       const h = Number(r?.hora ?? 0);
       const tot = toNumber(r?.total ?? r?.totalVendido ?? r?.importeTotal, 0);
+      const ped = Number(r?.pedidos ?? r?.cantidadPedidos ?? 0);
+      byHour.set(h, { pedidos: ped, total: tot });
+      if (tot > maxTotal) maxTotal = tot;
+      if (tot > maxHourTotal) { maxHourTotal = tot; peakHour = h; }
+    }
+    const hours = Array.from(new Set([...byHour.keys(), 12, 13, 14, 18, 19, 20, 21])).sort((a, b) => a - b);
+    return hours.map(h => {
+      const item = byHour.get(h) || { pedidos: 0, total: 0 };
+      return {
+        hora: h,
+        pedidos: item.pedidos,
+        total: item.total,
+        heightPct: item.total > 0 ? Math.max(18, Math.round((item.total / maxTotal) * 100)) : 6,
+        peak: h === peakHour && item.total > 0
+      };
+    });
+  }
+
+  get totalFacturadoDia(): number {
+    return this.rows().reduce((acc, r) => acc + toNumber(r?.total ?? r?.totalVendido ?? r?.importeTotal, 0), 0);
+  }
+
+  get totalPedidosDia(): number {
+    return this.rows().reduce((acc, r) => acc + Number(r?.pedidos ?? r?.cantidadPedidos ?? 0), 0);
+  }
+
+  get maxPopularUnidades(): number {
+    return Math.max(1, ...this.popularRows().map(p => Number(p?.unidades ?? p?.unidadesVendidas ?? p?.cantidad ?? p?.totalVendido ?? 0)));
+  }
+
+  exportExcel(): void {
+    const path = `/api/v1/reportes/ventas/exportar.xlsx?desde=${encodeURIComponent(this.from)}&hasta=${encodeURIComponent(this.to)}`;
+    this.api.download(path).subscribe({
+      next: b => this.saveBlob(b, 'NullPointer_POS_ventas.xlsx'),
+      error: e => this.error.set(extractErrorMessage(e, 'No se pudo exportar el reporte.'))
+    });
+  }
+
+  loadAudit(): void {
+    const routes: Record<string, string> = {
+      PEDIDOS: '/api/v1/auditoria/pedidos',
+      USUARIOS: '/api/v1/administracion/usuarios/auditoria',
+      CATALOGO: '/api/v1/menu/administracion/auditoria',
+      INVENTARIO: '/api/v1/inventario/auditoria-insumos'
+    };
+    this.call(this.api.get(routes[this.auditType] || routes['PEDIDOS']), r => this.rows.set(this.array(r)), '');
+  }
+
+  resolveActor(val: unknown): string {
+    const raw = String(val ?? 'Sistema');
+    const u = this.usuariosLista().find(x => String(x.idUsuario) === raw);
+    return u ? `${u.codigoTrabajador} · ${u.nombreCompleto}` : raw;
+  }
+
+  // --- COMPROBANTES STANDALONE TAB ---
+  searchLocalClient(): void {
