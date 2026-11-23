@@ -2660,3 +2660,58 @@ export class AppComponent implements OnDestroy {
 
   // --- COMPROBANTES STANDALONE TAB ---
   searchLocalClient(): void {
+    const type = String(this.comprobante.tipoDocumento || '').toUpperCase();
+    const number = String(this.comprobante.numeroDocumento || '').trim();
+    this.call(this.api.get(`/api/v1/clientes/${type}/${encodeURIComponent(number)}`), r => {
+      this.comprobante.nombreCompleto = r?.nombreCompleto || r?.razonSocial || this.comprobante.nombreCompleto;
+      this.comprobante.direccion = r?.direccion || this.comprobante.direccion;
+      this.comprobante.telefono = r?.telefono || this.comprobante.telefono;
+      this.comprobante.correo = r?.correo || this.comprobante.correo;
+      this.invoiceResult.set(r);
+    }, 'Consulta de cliente completada.');
+  }
+
+  saveLocalClient(): void {
+    this.call(this.api.put('/api/v1/clientes', this.comprobante), r => this.invoiceResult.set(r), 'Cliente guardado en registro local.');
+  }
+
+  validateCustomer(): void {
+    this.call(this.api.post('/api/v1/comprobantes/datos-cliente/validar', {
+      tipoComprobante: this.comprobante.tipoComprobante,
+      modalidad: this.comprobante.modalidad,
+      tipoDocumento: this.comprobante.tipoDocumento,
+      numeroDocumento: this.comprobante.numeroDocumento,
+      nombreCompleto: this.comprobante.nombreCompleto,
+      direccion: this.comprobante.direccion,
+      telefono: this.comprobante.telefono,
+      correo: this.comprobante.correo
+    }), r => this.invoiceResult.set(r), 'Datos validados.');
+  }
+
+  demoInvoicePdf(): void {
+    this.api.downloadPost('/api/v1/comprobantes/demostracion/pdf', {
+      idPedido: Number(this.comprobante.idPedido),
+      tipoComprobante: this.comprobante.tipoComprobante,
+      modalidad: this.comprobante.modalidad,
+      tipoDocumento: this.comprobante.tipoDocumento,
+      numeroDocumento: this.comprobante.numeroDocumento,
+      nombreCompleto: this.comprobante.nombreCompleto,
+      direccion: this.comprobante.direccion,
+      telefono: this.comprobante.telefono,
+      correo: this.comprobante.correo
+    }, 'application/pdf').subscribe({
+      next: b => this.saveBlob(b, 'comprobante-demostracion.pdf'),
+      error: e => this.error.set(extractErrorMessage(e, 'No se pudo generar el PDF demostrativo.'))
+    });
+  }
+
+  emitInvoice(): void {
+    const payload = { ...this.comprobante, idPedido: Number(this.comprobante.idPedido), idPago: Number(this.comprobante.idPago) };
+    this.call(this.api.post('/api/v1/comprobantes/emitir', payload), r => {
+      const norm = normalizeComprobante(r);
+      this.invoiceResult.set(norm);
+      this.comprobanteEmitido.set(norm);
+    }, 'Emisión procesada por el backend.');
+  }
+
+  findInvoiceByPayment(): void {
