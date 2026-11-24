@@ -1636,3 +1636,37 @@
       <button type="button" class="secondary small-btn" (click)="enviarWhatsAppTicket(comp.idPedido, telefonoWhatsApp)">Enviar WhatsApp</button>
     </div>
     <div class="modal-actions">
+      @if (comp.idComprobante > 0) {
+        <button type="button" class="primary small-btn" (click)="abrirPdfComprobante(comp.idComprobante, comp.numeroFinal, false)">Ver PDF 80mm</button>
+        <button type="button" class="secondary small-btn" (click)="abrirPdfComprobante(comp.idComprobante, comp.numeroFinal, true)">Descargar PDF</button>
+        <button type="button" class="secondary small-btn" (click)="downloadInvoiceXml(comp.idComprobante, comp.numeroFinal)">Descargar XML</button>
+        @if (comp.estadoFinal !== 'ACEPTADO') { <button type="button" class="secondary small-btn" (click)="reenviarSunatModal(comp.idComprobante)">Reintentar SUNAT</button> }
+      }
+      <button type="button" class="green-btn small-btn" (click)="cerrarComprobanteModal()">Finalizar Venta</button>
+    </div>
+  </div></div>
+}
+
+@if (pdfPreview(); as pv) {
+  <div class="modal-backdrop" (click)="closePdfPreview()"><div class="modal wide-modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><div><p class="eyebrow">TICKET TÉRMICO 80MM</p><h2>{{pv.nombre}}</h2></div><button type="button" class="icon-btn" (click)="closePdfPreview()">×</button></div>
+    <iframe id="pdf-preview-frame" class="pdf-frame" [src]="pv.url"></iframe>
+    <div class="modal-actions">
+      <button type="button" class="secondary" (click)="printPdfPreview()">Imprimir</button>
+      <button type="button" class="secondary" (click)="abrirPdfComprobante(comprobanteEmitido()?.idComprobante || invoiceResult()?.idComprobante || 0, pv.nombre, true)">Descargar</button>
+      <button type="button" class="primary" (click)="closePdfPreview()">Cerrar</button>
+    </div>
+  </div></div>
+}
+
+@if (modal()) {
+  <div class="modal-backdrop" (click)="modal.set(false)"><div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><div><p class="eyebrow">GESTIÓN DE DATOS</p><h2>{{editing() ? 'Editar registro' : 'Nuevo registro'}}</h2></div><button type="button" class="icon-btn" (click)="modal.set(false)">×</button></div>
+    @if (section() === 'usuarios') {
+      @if (!editing()) { <label>Código</label><input [(ngModel)]="form.codigoTrabajador"><label>PIN (4 dígitos)</label><input type="password" maxlength="4" [(ngModel)]="form.clave"> }
+      <label>Nombre completo</label><input [(ngModel)]="form.nombreCompleto">
+      <label>Correo</label><input [(ngModel)]="form.correo">
+      @if (editing()) { <label>Nuevo PIN (opcional)</label><input type="password" maxlength="4" [(ngModel)]="form.nuevaClave"> }
+      <label>Rol</label><select [(ngModel)]="form.rol"><option>ADMINISTRADOR</option><option>MOZO</option><option>COCINERO</option><option>CAJERO</option><option>ALMACENERO</option></select>
+    } @else if (section() === 'inventario') {
+      <label>Código</label><input [(ngModel)]="form.codigo"><label>Nombre</label><input [(ngModel)]="form.nombre"><label>Unidad</label><input [(ngModel)]="form.unidad">

@@ -2715,3 +2715,31 @@ export class AppComponent implements OnDestroy {
   }
 
   findInvoiceByPayment(): void {
+    if (!Number(this.comprobante.idPago)) { this.error.set('Ingresa el ID del pago.'); return; }
+    this.call(this.api.get(`/api/v1/comprobantes/por-pago/${Number(this.comprobante.idPago)}`), r => {
+      const norm = normalizeComprobante(r);
+      this.invoiceResult.set(norm);
+      this.comprobanteEmitido.set(norm);
+    }, 'Comprobante encontrado.');
+  }
+
+  downloadInvoiceXml(idParam?: number, numero?: string): void {
+    const id = idParam ?? this.invoiceResult()?.idComprobante ?? this.comprobanteEmitido()?.idComprobante;
+    if (!id) { this.error.set('Primero consulta o emite un comprobante.'); return; }
+    this.api.download(`/api/v1/comprobantes/${id}/xml`, 'application/xml').subscribe({
+      next: b => this.saveBlob(b, `${numero || 'comprobante-' + id}.xml`),
+      error: e => this.error.set(extractErrorMessage(e, 'No se pudo descargar el XML.'))
+    });
+  }
+
+  retryWhatsAppTicket(): void {
+    const id = this.invoiceResult()?.idTicket;
+    if (!id) { this.error.set('Primero envía un ticket para obtener su ID.'); return; }
+    this.call(this.api.post(`/api/v1/tickets/${id}/reintentar`, {}), r => this.invoiceResult.set(r), 'Reintento WhatsApp solicitado.');
+  }
+
+  private saveBlob(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
