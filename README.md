@@ -21,7 +21,7 @@ Angular **no** mantiene ni crea una base de datos propia y no debe conectarse di
 
 - Node.js `20.19+` o `22.12+`.
 - npm `10+`.
-- Backend actualizado levantado con Docker Compose y Gateway disponible en `http://localhost:8080`.
+- Backend actualizado levantado con Docker Compose y Gateway disponible en el mismo equipo que sirve la web.
 
 ## Ejecutar en Windows
 
@@ -39,8 +39,8 @@ Angular **no** mantiene ni crea una base de datos propia y no debe conectarse di
    npm start
    ```
 
-5. Abre `http://localhost:4200`.
-6. En el login deja `http://localhost:8080` como API Gateway, salvo que tu backend esté en otro host/puerto.
+5. Abre la dirección que te muestre Angular al iniciar.
+6. La web detecta automáticamente el equipo donde se está ejecutando; el login no solicita IP ni URL.
 
 ## Usuarios de prueba
 
@@ -90,4 +90,4 @@ Consulta `INTEGRACION_API.md` para los endpoints, contratos JSON importantes, ro
 
 ## Validación de esta entrega
 
-Se realizó alineación estática contra los controladores, DTO y documentación del repositorio enlazado. No se pudo completar `npm install` ni ejecutar `ng build` en el entorno de preparación porque la descarga de dependencias desde npm no terminó; por eso **no se declara una compilación Angular verificada ni una prueba E2E completada**. Después de instalar dependencias en tu PC, ejecuta `npm install` y `npm run build`, y prueba los flujos con el backend levantado.
+Se realizó alineación estática contra los controladores, DTO y documentación del repositorio enlazado. La aplicación compila correctamente con `npm run build`. La autorización final continúa siendo responsabilidad del backend; Angular solamente oculta módulos que el rol no puede utilizar.

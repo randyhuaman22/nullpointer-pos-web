@@ -132,6 +132,10 @@ export interface AccionPendienteSync {
   llaveIdempotencia: string;
   descripcion: string;
   ultimoError?: string | null;
+  /** Metadatos de reintento persistidos para no golpear el backend en bucle. */
+  intentos?: number;
+  proximoIntentoEpochMs?: number;
+  creadaEnEpochMs?: number;
   idMesa?: number | null;
   codigoMesa?: string;
   idPedidoLocal?: number | null;
@@ -175,6 +179,9 @@ export interface SolicitudEmitirComprobante {
 }
 
 export interface SnapshotOffline {
+  /** Versión del formato local; permite evolucionar la caché sin romper sesiones existentes. */
+  version?: number;
+  guardadoEnEpochMs?: number;
   sesion?: Sesion;
   mesas: Mesa[];
   categorias: Categoria[];

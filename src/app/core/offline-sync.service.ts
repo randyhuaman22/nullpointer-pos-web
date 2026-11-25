@@ -13,6 +13,9 @@ import {
 
 @Injectable({ providedIn: 'root' })
 export class OfflineSyncService {
+  private readonly SNAPSHOT_VERSION = 2;
+  private readonly SESION_MAX_MS = 24 * 60 * 60 * 1000;
+  private readonly CACHE_STALE_MS = 12 * 60 * 60 * 1000;
   readonly online = signal<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   readonly syncing = signal<boolean>(false);
 
@@ -20,6 +23,33 @@ export class OfflineSyncService {
     if (typeof window !== 'undefined') {
       window.addEventListener('online', () => this.online.set(true));
       window.addEventListener('offline', () => this.online.set(false));
+    }
+  }
+
+  migrarServidorAnterior(servidorActual: string): void {
+    try {
+      const anterior = localStorage.getItem('np_api_url')?.trim();
+      if (!anterior || !servidorActual || anterior === servidorActual) return;
+      const prefijos = ['np_sesion:', 'np_pinhash:', 'np_sesion_guardada:'];
+      for (const prefijo of prefijos) {
+        const origen = `${prefijo}${anterior}`;
+        const destino = `${prefijo}${servidorActual}`;
+        const valor = localStorage.getItem(origen);
+        if (valor != null && localStorage.getItem(destino) == null) localStorage.setItem(destino, valor);
+      }
+      // Las colas y cachés incluyen usuario al final de la clave.
+      for (let i = 0; i < localStorage.length; i++) {
+        const clave = localStorage.key(i);
+        if (!clave || !clave.includes(`:${anterior}:`)) continue;
+        const destino = clave.replace(`:${anterior}:`, `:${servidorActual}:`);
+        if (localStorage.getItem(destino) == null) {
+          const valor = localStorage.getItem(clave);
+          if (valor != null) localStorage.setItem(destino, valor);
+        }
+      }
+      localStorage.removeItem('np_api_url');
+    } catch {
+      // La migración es opcional; nunca debe impedir el inicio de sesión.
     }
   }
 
@@ -43,6 +73,7 @@ export class OfflineSyncService {
   guardarSesionOffline(servidor: string, sesion: Sesion, codigo: string, pin: string): void {
     this.writeJson(`np_sesion:${servidor}`, sesion);
     localStorage.setItem(`np_pinhash:${servidor}`, huellaOffline(codigo, pin));
+    localStorage.setItem(`np_sesion_guardada:${servidor}`, String(Date.now()));
   }
 
   ultimaSesion(servidor: string): Sesion | null {
@@ -54,6 +85,28 @@ export class OfflineSyncService {
     return saved.length > 0 && saved === huellaOffline(codigo, pin);
   }
 
+  sesionOfflineVigente(servidor: string, codigo: string, pin: string, ahora = Date.now()): boolean {
+    const sesion = this.ultimaSesion(servidor);
+    const guardada = Number(localStorage.getItem(`np_sesion_guardada:${servidor}`) || 0);
+    if (!sesion?.token || !sesion.usuario || !guardada) return false;
+    const edad = ahora - guardada;
+    return edad >= 0 && edad <= this.SESION_MAX_MS &&
+      String(sesion.usuario.codigoTrabajador || '').toUpperCase() === codigo.trim().toUpperCase() &&
+      this.verificarPinOffline(servidor, codigo, pin);
+  }
+
+  edadCacheMs(servidor: string, usuario: string, ahora = Date.now()): number | null {
+    const snapshot = this.cache(servidor, usuario);
+    const guardado = Number(snapshot.guardadoEnEpochMs || 0);
+    if (!guardado) return null;
+    return Math.max(0, ahora - guardado);
+  }
+
+  cacheEstaDesactualizada(servidor: string, usuario: string, ahora = Date.now()): boolean {
+    const edad = this.edadCacheMs(servidor, usuario, ahora);
+    return edad == null || edad > this.CACHE_STALE_MS;
+  }
+
   borradores(servidor: string, usuario: string): Borrador[] {
     return this.readJson<Borrador[]>(`np_borradores:${servidor}:${usuario}`, []);
   }
@@ -63,11 +116,16 @@ export class OfflineSyncService {
   }
 
   colaSync(servidor: string, usuario: string): AccionPendienteSync[] {
-    return this.readJson<AccionPendienteSync[]>(`np_colasync:${servidor}:${usuario}`, []);
+    const cola = this.readJson<AccionPendienteSync[]>(`np_colasync:${servidor}:${usuario}`, []);
+    return cola.map(item => ({ ...item, creadaEnEpochMs: item.creadaEnEpochMs || Date.now(), intentos: item.intentos || 0 }));
   }
 
   guardarColaSync(servidor: string, usuario: string, cola: AccionPendienteSync[]): void {
-    this.writeJson(`np_colasync:${servidor}:${usuario}`, cola);
+    this.writeJson(`np_colasync:${servidor}:${usuario}`, cola.map(item => ({
+      ...item,
+      creadaEnEpochMs: item.creadaEnEpochMs || Date.now(),
+      intentos: item.intentos || 0
+    })));
   }
 
   emisiones(servidor: string, usuario: string): SolicitudEmitirComprobante[] {
@@ -79,7 +137,9 @@ export class OfflineSyncService {
   }
 
   cache(servidor: string, usuario: string): SnapshotOffline {
-    return this.readJson<SnapshotOffline>(`np_cache:${servidor}:${usuario}`, {
+    const defecto: SnapshotOffline = {
+      version: this.SNAPSHOT_VERSION,
+      guardadoEnEpochMs: 0,
       mesas: [],
       categorias: [],
       productos: [],
@@ -88,11 +148,27 @@ export class OfflineSyncService {
       cocina: [],
       pendientesCobro: [],
       turnoCaja: null
-    });
+    };
+    const guardada = this.readJson<Partial<SnapshotOffline>>(`np_cache:${servidor}:${usuario}`, {});
+    return {
+      ...defecto,
+      ...guardada,
+      mesas: Array.isArray(guardada.mesas) ? guardada.mesas : [],
+      categorias: Array.isArray(guardada.categorias) ? guardada.categorias : [],
+      productos: Array.isArray(guardada.productos) ? guardada.productos : [],
+      productosTodos: Array.isArray(guardada.productosTodos) ? guardada.productosTodos : [],
+      pedidosSalon: Array.isArray(guardada.pedidosSalon) ? guardada.pedidosSalon : [],
+      cocina: Array.isArray(guardada.cocina) ? guardada.cocina : [],
+      pendientesCobro: Array.isArray(guardada.pendientesCobro) ? guardada.pendientesCobro : []
+    };
   }
 
   guardarCache(servidor: string, usuario: string, snapshot: SnapshotOffline): void {
-    this.writeJson(`np_cache:${servidor}:${usuario}`, snapshot);
+    this.writeJson(`np_cache:${servidor}:${usuario}`, {
+      ...snapshot,
+      version: this.SNAPSHOT_VERSION,
+      guardadoEnEpochMs: Date.now()
+    });
   }
 
   aplicarColaSobreEstado(

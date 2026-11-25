@@ -29,6 +29,19 @@ import {
   toNumber
 } from './core/models';
 
+function tokenJwtVigente(token: string | null): boolean {
+  if (!token) return false;
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return true;
+    const json = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    return !json.exp || Number(json.exp) * 1000 > Date.now() + 5000;
+  } catch {
+    // Un token opaco se deja al backend validar; no bloqueamos el acceso por su formato.
+    return true;
+  }
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -46,7 +59,7 @@ export class AppComponent implements OnDestroy {
   ];
 
   // Autenticación, menú desplegable y tema
-  logged = signal(!!localStorage.getItem('np_token'));
+  logged = signal(tokenJwtVigente(localStorage.getItem('np_token')));
   user = signal<any>(this.readStoredUser());
   darkMode = signal(localStorage.getItem('np_dark_mode') === 'true');
   drawerOpen = signal(false);
@@ -63,13 +76,10 @@ export class AppComponent implements OnDestroy {
   success = signal('');
   offlineBanner = signal(false);
 
-  // Login inputs & modal de servidor
+  // Login inputs
   code = '';
   pin = '';
-  apiUrl = '';
   showPin = false;
-  serverModal = signal(false);
-  serverTemp = '';
 
   // Datos operativos compartidos (paridad completa App Android + Web)
   mesas = signal<Mesa[]>([]);
@@ -118,8 +128,16 @@ export class AppComponent implements OnDestroy {
   kdsBusyIds = signal<number[]>([]);
 
   // Caja & SUNAT & Pagos multicanal
+  cajaTab = signal<'cobro' | 'ventas'>('cobro');
+  reportesTab = signal<'horas' | 'caja'>('horas');
   cashShift = signal<any>(null);
   cierreInfo = signal<any>(null);
+  resumenTurnoActual = signal<any>(null);
+  turnosCaja = signal<any[]>([]);
+  turnoExpandidoId = signal<number | null>(null);
+  cerrarTurnoObjModal = signal<any>(null);
+  arqueoObjReal = 0;
+  arqueoObjMotivo = 'CIERRE NORMAL';
   cerrarCajaModal = signal(false);
   arqueoReal = 0;
   arqueoMotivo = 'CIERRE NORMAL';
@@ -262,7 +280,11 @@ export class AppComponent implements OnDestroy {
     public realtime: RealtimeNotificationsService,
     private sanitizer: DomSanitizer
   ) {
-    this.apiUrl = this.api.baseUrl();
+    if (!this.logged()) {
+      localStorage.removeItem('np_token');
+      localStorage.removeItem('np_user');
+    }
+    this.offline.migrarServidorAnterior(this.api.baseUrl());
     this.applyTheme();
     this.clockTimer = window.setInterval(() => this.ahoraMs.set(Date.now()), 1000);
     if (this.logged()) {
@@ -381,19 +403,7 @@ export class AppComponent implements OnDestroy {
     if (base.turnoCaja !== undefined) this.cashShift.set(base.turnoCaja);
   }
 
-  // --- LOGIN / SERVIDOR / LOGOUT ---
-  openServerModal(): void {
-    this.serverTemp = this.apiUrl || this.api.baseUrl();
-    this.serverModal.set(true);
-  }
-
-  saveServerModal(): void {
-    this.api.setBaseUrl(this.serverTemp);
-    this.apiUrl = this.api.baseUrl();
-    this.serverModal.set(false);
-    this.success.set(`Servidor actualizado a ${this.apiUrl}`);
-  }
-
+  // --- LOGIN / LOGOUT ---
   toggleMenuGroup(group: string): void {
     this.openGroups = { ...this.openGroups, [group]: !this.openGroups[group] };
   }
@@ -406,7 +416,6 @@ export class AppComponent implements OnDestroy {
       this.error.set('Ingresa tu código de trabajador y PIN de 4 dígitos.');
       return;
     }
-    this.api.setBaseUrl(this.apiUrl || this.api.baseUrl());
     this.busy.set(true);
     this.api.post<any>('/api/v1/autenticacion/iniciar-sesion', { codigoTrabajador: cod, clave: p }).subscribe({
       next: r => {
@@ -433,8 +442,7 @@ export class AppComponent implements OnDestroy {
       },
       error: e => {
         const cached = this.offline.ultimaSesion(this.api.baseUrl());
-        if (esErrorConexion(e) && cached && cached.usuario?.codigoTrabajador?.toUpperCase() === cod &&
-            this.offline.verificarPinOffline(this.api.baseUrl(), cod, p)) {
+        if (esErrorConexion(e) && cached && this.offline.sesionOfflineVigente(this.api.baseUrl(), cod, p)) {
           localStorage.setItem('np_token', cached.token);
           localStorage.setItem('np_user', JSON.stringify(cached.usuario));
           this.user.set(cached.usuario);
@@ -446,11 +454,17 @@ export class AppComponent implements OnDestroy {
           this.restoreSessionState();
           this.startLiveInfrastructure();
           this.go(this.defaultSectionForRole(this.role));
-          this.success.set('Sin conexión · Modo Offline activo con datos guardados.');
+          const avisoCache = this.offline.cacheEstaDesactualizada(this.api.baseUrl(), cod)
+            ? ' La información guardada tiene más de 12 horas; sincroniza cuando vuelva la red.'
+            : '';
+          this.success.set(`Sin conexión · Modo Offline activo con datos guardados.${avisoCache}`);
           return;
         }
         this.busy.set(false);
-        this.error.set(extractErrorMessage(e, 'No se pudo iniciar sesión. Verifica el código, PIN y Gateway.'));
+        const tieneSesion = !!cached?.token;
+        this.error.set(tieneSesion && esErrorConexion(e)
+          ? 'No se pudo activar el modo offline: la sesión guardada expiró o el PIN no coincide. Conéctate al servidor para iniciar sesión nuevamente.'
+          : extractErrorMessage(e, 'No se pudo iniciar sesión. Verifica el código, PIN y Gateway.'));
       }
     });
   }
@@ -616,6 +630,9 @@ export class AppComponent implements OnDestroy {
       },
       error: e => { if (e?.status === 404) this.cashShift.set(null); }
     });
+    if (this.section() === 'caja' || this.section() === 'reportes') {
+      this.loadTurnosResumen(true);
+    }
     this.api.get<any[]>('/api/v1/pedidos/pendientes-cobro').subscribe({
       next: r => {
         this.inflightCaja = false;
@@ -901,7 +918,25 @@ export class AppComponent implements OnDestroy {
     });
   }
 
+  private loadTurnosResumen(silencioso = false): void {
+    this.api.get<any>('/api/v1/caja/turnos/resumen-actual').subscribe({
+      next: res => this.resumenTurnoActual.set(res || null),
+      error: e => {
+        if (e?.status === 404) this.resumenTurnoActual.set(null);
+      }
+    });
+    this.api.get<any[]>('/api/v1/caja/turnos').subscribe({
+      next: list => this.turnosCaja.set(this.array(list)),
+      error: e => {
+        if (!silencioso && !esErrorConexion(e)) {
+          this.error.set(extractErrorMessage(e, 'No se pudo consultar el historial de turnos.'));
+        }
+      }
+    });
+  }
+
   private loadCash(conSuccess = false): void {
+    this.loadTurnosResumen(true);
     this.api.get<any>('/api/v1/caja/turno-abierto').subscribe({
       next: r => {
         this.cashShift.set(r?.estado === 'ABIERTO' ? r : null);
@@ -1298,6 +1333,26 @@ export class AppComponent implements OnDestroy {
     this.success.set('Borrador local descartado.');
   }
 
+  eliminarPedidoServidor(): void {
+    const p = this.selectedPedido();
+    if (!this.isAdmin || !p || p.idPedido <= 0) return;
+    if (!window.confirm(`¿Eliminar el pedido ${p.codigoPedido || p.idPedido}? Esta acción quedará registrada.`)) return;
+    this.busy.set(true);
+    this.api.delete(`/api/v1/pedidos/${p.idPedido}`).subscribe({
+      next: () => {
+        this.liberarMesaLocal(p.idPedido, p.idMesa);
+        this.borrador.set({ idMesa: p.idMesa, lineas: [], observaciones: '' });
+        this.busy.set(false);
+        this.success.set('Pedido eliminado correctamente.');
+        this.loadSalonYMesas();
+      },
+      error: e => {
+        this.busy.set(false);
+        this.error.set(extractErrorMessage(e, 'No se pudo eliminar el pedido.'));
+      }
+    });
+  }
+
   get lineasComandaVisibles(): LineaPedido[] {
     const ped = this.selectedPedido();
     const b = this.borrador();
@@ -1668,6 +1723,34 @@ export class AppComponent implements OnDestroy {
       },
       'Turno de caja cerrado exitosamente con arqueo.'
     );
+  }
+
+  openCloseTurnoObjModal(turno: any): void {
+    this.arqueoObjReal = Number(turno?.efectivoEsperadoEnCaja ?? turno?.montoInicial ?? 0);
+    this.arqueoObjMotivo = 'CIERRE NORMAL';
+    this.cerrarTurnoObjModal.set(turno);
+  }
+
+  confirmCloseTurnoObj(): void {
+    const t = this.cerrarTurnoObjModal();
+    if (!t?.idTurno) return;
+    this.call(
+      this.api.post(`/api/v1/caja/turnos/${t.idTurno}/cierre`, {
+        importeReal: Number(this.arqueoObjReal),
+        motivo: this.arqueoObjMotivo || 'CIERRE NORMAL'
+      }),
+      r => {
+        if (this.cashShift()?.idTurno === t.idTurno) this.cashShift.set(null);
+        this.cierreInfo.set(r);
+        this.cerrarTurnoObjModal.set(null);
+        this.loadTurnosResumen();
+      },
+      `Turno #${t.idTurno} cerrado exitosamente con arqueo.`
+    );
+  }
+
+  toggleExpandTurno(idTurno: number): void {
+    this.turnoExpandidoId.set(this.turnoExpandidoId() === idTurno ? null : idTurno);
   }
 
   cargarPedidoCajaPorId(): void {
@@ -2123,13 +2206,21 @@ export class AppComponent implements OnDestroy {
     this.success.set('Operación pendiente descartada.');
   }
 
-  async sincronizarPendientes(silencioso = false): Promise<void> {
+  async sincronizarPendientes(silencioso = false, forzar = false): Promise<void> {
     if (this.syncLock || this.colaSync().length === 0) return;
     this.syncLock = true;
     this.offline.syncing.set(true);
-    const items = [...this.colaSync()];
-    let pendientes = [...items];
+    const ahora = Date.now();
+    const colaCompleta = [...this.colaSync()];
+    const items = colaCompleta.filter(acc => forzar || !acc.proximoIntentoEpochMs || acc.proximoIntentoEpochMs <= ahora);
+    let pendientes = [...colaCompleta];
     let ok = 0;
+
+    if (items.length === 0) {
+      this.offline.syncing.set(false);
+      this.syncLock = false;
+      return;
+    }
 
     for (const acc of items) {
       try {
@@ -2186,11 +2277,19 @@ export class AppComponent implements OnDestroy {
         pendientes = pendientes.filter(x => x.idLocal !== acc.idLocal);
         ok++;
       } catch (e: any) {
+        const intentos = Number(acc.intentos || 0) + 1;
+        const esperaMs = Math.min(15 * 60 * 1000, 30 * 1000 * Math.pow(2, Math.min(intentos - 1, 5)));
+        const actualizado = {
+          ...acc,
+          intentos,
+          proximoIntentoEpochMs: Date.now() + esperaMs,
+          ultimoError: this.mensajeSyncSeguro(extractErrorMessage(e))
+        };
+        pendientes = pendientes.map(x => (x.idLocal === acc.idLocal ? actualizado : x));
         if (esErrorConexion(e)) {
           this.offlineBanner.set(true);
           break;
         }
-        pendientes = pendientes.map(x => (x.idLocal === acc.idLocal ? { ...x, ultimoError: extractErrorMessage(e) } : x));
       }
     }
 
@@ -2204,6 +2303,14 @@ export class AppComponent implements OnDestroy {
     } else if (!silencioso && pendientes.length === 0) {
       this.success.set('Todo está sincronizado al día.');
     }
+  }
+
+  mensajeSyncSeguro(texto?: string | null): string {
+    const raw = String(texto || '').trim();
+    if (!raw) return '';
+    if (/timeout|timed out|expired/i.test(raw)) return 'El servidor tardó demasiado. Se reintentará automáticamente.';
+    if (/https?:\/\/|\[?url\s*=|gateway|socket/i.test(raw)) return 'No se pudo conectar con el servidor. Se reintentará automáticamente.';
+    return raw.length > 160 ? `${raw.slice(0, 157)}...` : raw;
   }
 
   private liberarMesaLocal(idPedido: number, idMesa?: number): void {
@@ -2585,6 +2692,7 @@ export class AppComponent implements OnDestroy {
 
   // --- REPORTES, CURVA POR HORA & AUDITORÍA ---
   loadReports(): void {
+    if (this.puedeCaja) this.loadTurnosResumen(true);
     this.call(
       this.api.get('/api/v1/reportes/ventas-por-hora', { desde: this.from, hasta: this.to }),
       r => this.rows.set(this.array(r)),

@@ -8,9 +8,6 @@
           <svg class="ico" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
         }
       </button>
-      <button type="button" class="tool-circle" (click)="openServerModal()" title="Configurar servidor">
-        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
-      </button>
     </div>
 
     <div class="login-card-app">
@@ -54,17 +51,6 @@
         </button>
       </div>
 
-      <div class="server-chip-bar" (click)="openServerModal()">
-        <div style="display:flex; align-items:center; gap:9px; min-width:0;">
-          <span class="dot"></span>
-          <div style="min-width:0;">
-            <small>Servidor:</small>
-            <b> {{apiUrl || api.baseUrl()}}</b>
-          </div>
-        </div>
-        <span class="server-chip-action">Cambiar IP</span>
-      </div>
-
       <button type="button" class="primary wide" [disabled]="busy() || !code.trim() || pin.length < 4" (click)="login()">
         <span>{{busy() ? 'Conectando…' : 'Ingresar al Sistema'}}</span>
         <span>→</span>
@@ -104,7 +90,7 @@
           }
         </button>
         @if (colaSync().length > 0) {
-          <button type="button" class="secondary small-btn" (click)="sincronizarPendientes(false)" [disabled]="offline.syncing()">
+          <button type="button" class="secondary small-btn" (click)="sincronizarPendientes(false, true)" [disabled]="offline.syncing()">
             Sync ({{colaSync().length}})
           </button>
         }
@@ -202,7 +188,7 @@
             </button>
             <div class="sub" style="margin:0; font-size:11px; display:flex; align-items:center; gap:6px;">
               <span class="dot" [class.off]="offlineBanner()"></span>
-              <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{api.baseUrl()}}</span>
+              <span>{{offlineBanner() ? 'Modo offline' : 'Conexión segura activa'}}</span>
             </div>
             <button type="button" class="danger-outline small-btn" style="width:100%;" (click)="logout()">Cerrar Sesión</button>
           </div>
@@ -235,11 +221,11 @@
             <div style="flex: 1;">
               <b>{{offline.syncing() ? 'Sincronizando cola local...' : offlineBanner() ? 'Modo Offline activo · ' + colaSync().length + ' pendientes' : 'Conexión lista · ' + colaSync().length + ' por sincronizar'}}</b>
               <div class="sub" style="margin: 2px 0 0;">
-                {{primeraCola?.ultimoError || (offlineBanner() ? 'Pedidos y cobros se guardan localmente y se enviarán al volver la red.' : 'Presiona Sincronizar para aplicar las operaciones pendientes.')}}
+                {{mensajeSyncSeguro(primeraCola?.ultimoError) || (offlineBanner() ? 'Pedidos y cobros se guardan localmente y se enviarán al volver la red.' : 'Presiona Sincronizar para aplicar las operaciones pendientes.')}}
               </div>
             </div>
             <div class="row-actions">
-              <button type="button" class="primary small-btn" (click)="sincronizarPendientes(false)" [disabled]="offline.syncing()">Sincronizar</button>
+              <button type="button" class="primary small-btn" (click)="sincronizarPendientes(false, true)" [disabled]="offline.syncing()">Sincronizar</button>
               @if (primeraCola?.ultimoError) {
                 <button type="button" class="danger-outline small-btn" (click)="descartarAccionSync(primeraCola!.idLocal)">Descartar</button>
               }
@@ -666,6 +652,9 @@
                     @if (isAdmin && sp.idPedido > 0) {
                       <button type="button" class="secondary small-btn" (click)="descuentoModal.set(sp)">Descuento</button>
                       <button type="button" class="danger-outline small-btn" (click)="anularModal.set(sp)">Anular</button>
+                      @if (sp.estado === 'BORRADOR') {
+                        <button type="button" class="danger-outline small-btn" (click)="eliminarPedidoServidor()" [disabled]="busy()">Eliminar pedido</button>
+                      }
                     }
                   </div>
                 } @else if (borrador() && !borrador()?.idPedido && !borrador()?.creacionIncierta) {
@@ -833,6 +822,22 @@
 
         <!-- 6. CAJA Y FACTURACIÓN ELECTRÓNICA -->
         @else if (section() === 'caja') {
+          <div class="pill-bar" style="margin-bottom:14px;">
+            <button type="button" class="chip-btn" [class.active]="cajaTab() === 'cobro'" (click)="cajaTab.set('cobro')">Cobro y Facturación</button>
+            <button type="button" class="chip-btn" [class.active]="cajaTab() === 'ventas'" (click)="cajaTab.set('ventas')">
+              Ventas del Turno ({{resumenTurnoActual()?.totalVentas != null ? formatSoles(resumenTurnoActual().totalVentas) : 'S/ 0.00'}})
+            </button>
+          </div>
+
+          @if (cajaTab() === 'ventas') {
+            @if (resumenTurnoActual(); as rt) {
+              <ng-container *ngTemplateOutlet="turnoResumenCard; context: { $implicit: rt, defectoAbierto: true, permitirCerrar: false }" />
+            } @else {
+              <div class="panel">
+                <div class="empty">Aún no hay ventas ni turnos de caja registrados para tu usuario.</div>
+              </div>
+            }
+          } @else {
           @for (sol of pendientesEmision(); track sol.idPago) {
             <div class="banner-live sync">
               <div class="banner-icon">
@@ -1051,6 +1056,7 @@
                 </div>
               </div>
             }
+          }
           }
         }
 
@@ -1408,6 +1414,22 @@
             </tbody></table></div>
           </div>
         } @else if (section() === 'reportes') {
+          <div class="pill-bar" style="margin-bottom:14px;">
+            <button type="button" class="chip-btn" [class.active]="reportesTab() === 'horas'" (click)="reportesTab.set('horas')">Ventas por Hora y Top Platos</button>
+            <button type="button" class="chip-btn" [class.active]="reportesTab() === 'caja'" (click)="reportesTab.set('caja')">
+              Ventas por Turno de Caja ({{turnosCaja().length}})
+            </button>
+          </div>
+
+          @if (reportesTab() === 'caja') {
+            @for (t of turnosCaja(); track t.idTurno) {
+              <div style="margin-bottom:14px;">
+                <ng-container *ngTemplateOutlet="turnoResumenCard; context: { $implicit: t, defectoAbierto: false, permitirCerrar: isAdmin || (t.codigoCajero || '').toUpperCase() === (user()?.codigoTrabajador || '').toUpperCase() }" />
+              </div>
+            } @empty {
+              <div class="panel"><div class="empty">Sin turnos de caja registrados todavía.</div></div>
+            }
+          } @else {
           <div class="panel">
             <div class="filters">
               <div><label>Desde</label><input type="date" [(ngModel)]="from"></div>
@@ -1450,6 +1472,7 @@
               } @empty { <div class="empty">Sin ranking registrado.</div> }
             </div>
           </div>
+          }
         } @else if (section() === 'auditoria') {
           <div class="panel">
             <div class="filters">
@@ -1478,7 +1501,6 @@
             <div class="totals-row"><span>Tema Visual:</span><button type="button" class="secondary small-btn" (click)="toggleDarkMode()">{{darkMode() ? 'Modo Oscuro KDS' : 'Modo Claro Bistro'}}</button></div>
             <div class="totals-row" style="margin-top:10px;"><span>Sonido de Alertas:</span><button type="button" class="secondary small-btn" (click)="realtime.toggleSound()">{{realtime.soundEnabled() ? 'Activado' : 'Desactivado'}}</button></div>
             <div class="totals-row" style="margin-top:10px;"><span>Notificaciones Navegador:</span><button type="button" class="secondary small-btn" (click)="realtime.testNotifications()">{{realtime.permissionState() === 'granted' ? 'Probar Alerta' : 'Activar Permiso'}}</button></div>
-            <div class="totals-row" style="margin-top:10px;"><span>Servidor Backend:</span><span class="tnum">{{api.baseUrl()}}</span></div>
             <div class="button-row" style="margin-top:18px;"><button type="button" class="danger-outline" style="width:100%;" (click)="logout()">Cerrar Sesión</button></div>
           </div>
         }
@@ -1499,23 +1521,6 @@
       <div class="alert success floating-toast">{{success()}} <button type="button" (click)="success.set('')">×</button></div>
     }
   </div>
-}
-
-<!-- MODAL DE CONEXIÓN DE RED EN LOGIN -->
-@if (serverModal()) {
-  <div class="modal-backdrop" (click)="serverModal.set(false)"><div class="modal" (click)="$event.stopPropagation()">
-    <div class="modal-head"><div><p class="eyebrow">AJUSTES DE CONEXIÓN</p><h2>Conexión de Red</h2></div><button type="button" class="icon-btn" (click)="serverModal.set(false)">×</button></div>
-    <label>Dirección URL del servidor Gateway</label>
-    <input [(ngModel)]="serverTemp" placeholder="http://localhost:8080">
-    <div class="pill-bar" style="margin-top:10px;">
-      <button type="button" class="chip-btn soft" (click)="serverTemp = 'http://localhost:8080'">Local (localhost:8080)</button>
-      <button type="button" class="chip-btn soft" (click)="serverTemp = 'http://192.168.1.6:8080'">Wi-Fi (192.168.1.6)</button>
-    </div>
-    <div class="modal-actions">
-      <button type="button" class="secondary" (click)="serverModal.set(false)">Cancelar</button>
-      <button type="button" class="primary" (click)="saveServerModal()">Guardar</button>
-    </div>
-  </div></div>
 }
 
 <!-- MODALES POS -->
@@ -1587,6 +1592,88 @@
     <div class="modal-actions"><button type="button" class="secondary" (click)="cerrarCajaModal.set(false)">Cancelar</button><button type="button" class="primary" (click)="confirmCloseCash()">Confirmar Cierre</button></div>
   </div></div>
 }
+
+@if (cerrarTurnoObjModal(); as tObj) {
+  <div class="modal-backdrop" (click)="cerrarTurnoObjModal.set(null)"><div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2>Cerrar Turno #{{tObj.idTurno}} ({{tObj.codigoCajero}})</h2><button type="button" class="icon-btn" (click)="cerrarTurnoObjModal.set(null)">×</button></div>
+    <p class="sub">Efectivo esperado en gaveta: <b class="tnum">{{formatSoles(tObj.efectivoEsperadoEnCaja)}}</b></p>
+    <label>Efectivo Físico Contado (S/)</label><input type="number" step="0.01" [(ngModel)]="arqueoObjReal">
+    <label>Observaciones / Motivo</label><input [(ngModel)]="arqueoObjMotivo">
+    <div class="modal-actions"><button type="button" class="secondary" (click)="cerrarTurnoObjModal.set(null)">Cancelar</button><button type="button" class="primary" (click)="confirmCloseTurnoObj()">Confirmar Cierre</button></div>
+  </div></div>
+}
+
+<ng-template #turnoResumenCard let-t let-defectoAbierto="defectoAbierto" let-permitirCerrar="permitirCerrar">
+  <div class="panel" [style.border-color]="t.estado === 'ABIERTO' ? 'var(--green)' : 'var(--line)'">
+    <div class="panel-head">
+      <div>
+        <h3>Turno #{{t.idTurno}} · {{t.codigoCajero}}</h3>
+        <p class="sub">Apertura: <span class="tnum">{{horaLima(t.fechaApertura)}}</span> · {{t.fechaCierre ? 'Cierre: ' + horaLima(t.fechaCierre) : 'En curso (hasta cierre)'}}</p>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="pill" [class.good]="t.estado === 'ABIERTO'">{{t.estado}}</span>
+        @if (permitirCerrar && t.estado === 'ABIERTO') {
+          <button type="button" class="danger-outline small-btn" (click)="openCloseTurnoObjModal(t)">Cerrar Turno</button>
+        }
+      </div>
+    </div>
+
+    <div class="welcome-card" style="padding:14px 18px; margin-bottom:14px;">
+      <div>
+        <p class="eyebrow">VENTAS ACUMULADAS DEL TURNO</p>
+        <h2 style="font-size:22px;" class="tnum">{{formatSoles(t.totalVentas)}}</h2>
+      </div>
+      <span class="pill">{{t.cantidadPagos || 0}} cobros confirmados</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="totals-box">
+        <div class="totals-row"><span>Efectivo:</span><b class="tnum">{{formatSoles(t.totalEfectivo)}}</b></div>
+        <div class="totals-row"><span>Yape:</span><b class="tnum">{{formatSoles(t.totalYape)}}</b></div>
+        <div class="totals-row"><span>Plin:</span><b class="tnum">{{formatSoles(t.totalPlin)}}</b></div>
+        <div class="totals-row"><span>Tarjeta:</span><b class="tnum">{{formatSoles(t.totalTarjeta)}}</b></div>
+      </div>
+      <div class="totals-box">
+        <div class="totals-row"><span>Fondo Inicial:</span><b class="tnum">{{formatSoles(t.montoInicial)}}</b></div>
+        <div class="totals-row grand"><span>Efectivo Esperado en Caja:</span><b class="tnum" style="color:var(--green);">{{formatSoles(t.efectivoEsperadoEnCaja)}}</b></div>
+        @if (t.montoReal != null) {
+          <div class="totals-row"><span>Efectivo Real Contado:</span><b class="tnum">{{formatSoles(t.montoReal)}}</b></div>
+        }
+        @if (t.diferencia != null) {
+          <div class="totals-row"><span>Diferencia:</span><b class="tnum">{{formatSoles(t.diferencia)}}</b></div>
+        }
+      </div>
+    </div>
+
+    @if (t.pagos?.length > 0) {
+      @if (!defectoAbierto) {
+        <div class="button-row" style="margin-top:12px;">
+          <button type="button" class="secondary small-btn" (click)="toggleExpandTurno(t.idTurno)">
+            {{turnoExpandidoId() === t.idTurno ? 'Ocultar' : 'Ver'}} detalle de cobros ({{t.pagos.length}})
+          </button>
+        </div>
+      }
+      @if (defectoAbierto || turnoExpandidoId() === t.idTurno) {
+        <div class="table-wrap" style="margin-top:10px;">
+          <table>
+            <thead><tr><th>PEDIDO</th><th>MÉTODO</th><th>OPERACIÓN</th><th>HORA</th><th>IMPORTE</th></tr></thead>
+            <tbody>
+              @for (p of t.pagos; track p.idPago) {
+                <tr>
+                  <td class="tnum"><b>#{{p.idPedido}}</b></td>
+                  <td><span class="pill">{{p.metodo}}</span></td>
+                  <td class="tnum">{{p.numeroOperacion || '—'}}</td>
+                  <td class="tnum">{{horaLima(p.fechaCreacion)}}</td>
+                  <td class="tnum"><b>{{formatSoles(p.importe)}}</b></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  </div>
+</ng-template>
 
 @if (descuentoModal(); as dm) {
   <div class="modal-backdrop" (click)="descuentoModal.set(null)"><div class="modal" (click)="$event.stopPropagation()">

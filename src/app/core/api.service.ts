@@ -3,27 +3,17 @@ import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
 function defaultGatewayUrl(): string {
-  const saved = localStorage.getItem('np_api_url')?.trim();
-  if (saved) return saved.replace(/\/$/, '');
+  // El Gateway siempre se resuelve en el mismo equipo que sirve la web.
+  // Así funciona igual desde la laptop o desde otro dispositivo conectado a la LAN,
+  // sin exponer ni pedir una IP al usuario.
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
-  if (host && host !== 'localhost' && host !== '127.0.0.1') {
-    return `http://${host}:8080`;
-  }
-  return 'http://localhost:8080';
+  const protocol = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'https' : 'http';
+  return host ? `${protocol}://${host}:8080` : '';
 }
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   readonly baseUrl = signal(defaultGatewayUrl());
-
-  setBaseUrl(value: string): void {
-    let clean = value.trim().replace(/\/$/, '');
-    if (clean && !clean.startsWith('http://') && !clean.startsWith('https://')) {
-      clean = `http://${clean}`;
-    }
-    this.baseUrl.set(clean || 'http://localhost:8080');
-    localStorage.setItem('np_api_url', this.baseUrl());
-  }
 
   constructor(private http: HttpClient) {}
 
