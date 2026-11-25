@@ -2327,3 +2327,419 @@ export class AppComponent implements OnDestroy {
       case 'estaciones': this.form = { nombre: '' }; break;
       case 'usuarios': this.form = { codigoTrabajador: '', nombreCompleto: '', correo: '', clave: '', rol: 'MOZO' }; break;
       case 'inventario': this.form = { codigo: '', nombre: '', unidad: 'kg', stockInicial: 10, stockMinimo: 2, costoUnitario: 5 }; break;
+      default: this.form = {};
+    }
+    this.modal.set(true);
+  }
+
+  openEdit(row: any): void {
+    this.editing.set(row);
+    this.form = { ...row };
+    if (this.section() === 'usuarios') this.form.nuevaClave = '';
+    this.modal.set(true);
+  }
+
+  saveEntity(): void {
+    const s = this.section();
+    const f = this.form;
+    const row = this.editing();
+    let req: any;
+    if (s === 'mesas') {
+      const p = { codigoMesa: f.codigoMesa, nombreArea: f.nombreArea, capacidad: Number(f.capacidad) };
+      req = row ? this.api.put(`/api/v1/mesas/administracion/${this.rowId(row, 'idMesa')}`, p) : this.api.post('/api/v1/mesas/administracion', p);
+    } else if (s === 'menu') {
+      const p = { codigoProducto: f.codigoProducto || null, nombre: f.nombre, descripcion: f.descripcion || null, urlImagen: f.urlImagen || null, precioUnitario: Number(f.precioUnitario), idCategoria: Number(f.idCategoria), idEstacionCocina: Number(f.idEstacionCocina), tiempoPreparacionMinutos: Number(f.tiempoPreparacionMinutos || 0), disponible: !!f.disponible, destacado: !!f.destacado, ordenVisualizacion: Number(f.ordenVisualizacion || 0) };
+      req = row ? this.api.put(`/api/v1/menu/administracion/productos/${this.rowId(row, 'idProducto')}`, p) : this.api.post('/api/v1/menu/administracion/productos', p);
+    } else if (s === 'categorias') {
+      const p = { nombre: f.nombre, descripcion: f.descripcion || '', areaNegocio: f.areaNegocio || this.area, idCategoriaPadre: f.idCategoriaPadre ? Number(f.idCategoriaPadre) : null, ordenVisualizacion: Number(f.ordenVisualizacion || 0) };
+      req = row ? this.api.put(`/api/v1/menu/administracion/categorias/${this.rowId(row, 'idCategoria')}`, p) : this.api.post('/api/v1/menu/administracion/categorias', p);
+    } else if (s === 'estaciones') {
+      req = row ? this.api.put(`/api/v1/menu/administracion/estaciones/${this.rowId(row, 'idEstacion')}`, { nombre: f.nombre }) : this.api.post('/api/v1/menu/administracion/estaciones', { nombre: f.nombre });
+    } else if (s === 'usuarios') {
+      req = row
+        ? this.api.put(`/api/v1/administracion/usuarios/${this.rowId(row, 'idUsuario')}`, { nombreCompleto: f.nombreCompleto, correo: f.correo || '', rol: f.rol, nuevaClave: f.nuevaClave || null })
+        : this.api.post('/api/v1/administracion/usuarios', { codigoTrabajador: String(f.codigoTrabajador || '').toUpperCase(), nombreCompleto: f.nombreCompleto, correo: f.correo || null, clave: f.clave, rol: f.rol });
+    } else if (s === 'inventario') {
+      const p = row ? { codigo: f.codigo || '', nombre: f.nombre, unidad: f.unidad, stockMinimo: Number(f.stockMinimo), costoUnitario: Number(f.costoUnitario) } : { codigo: f.codigo || '', nombre: f.nombre, unidad: f.unidad, stockInicial: Number(f.stockInicial), stockMinimo: Number(f.stockMinimo), costoUnitario: Number(f.costoUnitario) };
+      req = row ? this.api.put(`/api/v1/inventario/insumos/${this.rowId(row, 'idInsumo')}`, p) : this.api.post('/api/v1/inventario/insumos', p);
+    }
+    if (!req) return;
+    this.call(req, () => { this.modal.set(false); this.loadSection(); }, row ? 'Cambios guardados.' : 'Registro creado.');
+  }
+
+  private rowId(row: any, key: string): any {
+    return row?.[key] ?? row?.id ?? row?.idMesa ?? row?.idProducto ?? row?.idCategoria ?? row?.idUsuario ?? row?.idInsumo;
+  }
+
+  toggleActive(row: any): void {
+    const s = this.section();
+    const active = row.activo !== false;
+    const id = this.rowId(row, s === 'mesas' ? 'idMesa' : s === 'menu' ? 'idProducto' : s === 'categorias' ? 'idCategoria' : s === 'estaciones' ? 'idEstacion' : s === 'usuarios' ? 'idUsuario' : 'idInsumo');
+    let req: any;
+    if (s === 'usuarios') req = this.api.patch(`/api/v1/administracion/usuarios/${id}/${active ? 'desactivar' : 'activar'}`, {});
+    else if (s === 'mesas') req = active ? this.api.delete(`/api/v1/mesas/administracion/${id}`) : this.api.patch(`/api/v1/mesas/administracion/${id}/restaurar`, {});
+    else if (s === 'menu') req = active ? this.api.delete(`/api/v1/menu/administracion/productos/${id}`) : this.api.patch(`/api/v1/menu/administracion/productos/${id}/restaurar`, {});
+    else if (s === 'categorias') req = active ? this.api.delete(`/api/v1/menu/administracion/categorias/${id}`) : this.api.patch(`/api/v1/menu/administracion/categorias/${id}/restaurar`, {});
+    else if (s === 'estaciones') req = active ? this.api.delete(`/api/v1/menu/administracion/estaciones/${id}`) : this.api.patch(`/api/v1/menu/administracion/estaciones/${id}/restaurar`, {});
+    else if (s === 'inventario') req = this.api.patch(`/api/v1/inventario/insumos/${id}/${active ? 'desactivar' : 'activar'}`, {});
+    if (req) this.call(req, () => this.loadSection(), active ? 'Registro desactivado lógicamente.' : 'Registro reactivado.');
+  }
+
+  tableMaintenance(row: any, action: 'fuera-servicio' | 'habilitar'): void {
+    this.call(this.api.patch(`/api/v1/mesas/administracion/${this.rowId(row, 'idMesa')}/${action}`, {}), () => this.loadSection(), 'Estado de mantenimiento actualizado.');
+  }
+
+  deleteUser(row: any): void {
+    if (!window.confirm(`¿Dar de baja lógicamente al usuario ${row.codigoTrabajador}?`)) return;
+    this.call(this.api.delete(`/api/v1/administracion/usuarios/${this.rowId(row, 'idUsuario')}`), () => this.loadSection(), 'Usuario dado de baja.');
+  }
+
+  private normalizeOptionGroups(raw: any): {
+    nombre: string;
+    obligatorio: boolean;
+    seleccionMinima: number;
+    seleccionMaxima: number;
+    ordenVisualizacion: number;
+    opciones: { nombre: string; precioAdicional: number; ordenVisualizacion: number }[];
+  }[] {
+    return this.array(raw).map((g, gi) => ({
+      nombre: String(g?.nombre ?? `Grupo ${gi + 1}`),
+      obligatorio: Boolean(g?.obligatorio),
+      seleccionMinima: Number(g?.seleccionMinima ?? (g?.obligatorio ? 1 : 0)),
+      seleccionMaxima: Math.max(1, Number(g?.seleccionMaxima ?? 1)),
+      ordenVisualizacion: Number(g?.ordenVisualizacion ?? gi + 1),
+      opciones: this.array(g?.opciones).map((o, oi) => ({
+        nombre: String(o?.nombre ?? ''),
+        precioAdicional: toNumber(o?.precioAdicional, 0),
+        ordenVisualizacion: Number(o?.ordenVisualizacion ?? oi + 1)
+      }))
+    }));
+  }
+
+  loadOptions(): void {
+    if (!Number(this.optionsProductId)) { this.error.set('Selecciona un producto del catálogo.'); return; }
+    this.call(
+      this.api.get(`/api/v1/menu/administracion/productos/${Number(this.optionsProductId)}/opciones`),
+      r => (this.optionGroups = this.normalizeOptionGroups(r)),
+      'Opciones del plato cargadas.'
+    );
+  }
+
+  addOptionGroup(): void {
+    this.optionGroups = [
+      ...this.optionGroups,
+      {
+        nombre: 'Nuevo grupo (ej. Presa o Guarnición)',
+        obligatorio: false,
+        seleccionMinima: 0,
+        seleccionMaxima: 1,
+        ordenVisualizacion: this.optionGroups.length + 1,
+        opciones: [{ nombre: 'Opción 1', precioAdicional: 0, ordenVisualizacion: 1 }]
+      }
+    ];
+  }
+
+  removeOptionGroup(index: number): void {
+    this.optionGroups = this.optionGroups.filter((_, i) => i !== index);
+  }
+
+  addOptionChoice(groupIndex: number): void {
+    this.optionGroups = this.optionGroups.map((g, i) =>
+      i !== groupIndex
+        ? g
+        : {
+            ...g,
+            opciones: [...g.opciones, { nombre: '', precioAdicional: 0, ordenVisualizacion: g.opciones.length + 1 }]
+          }
+    );
+  }
+
+  removeOptionChoice(groupIndex: number, choiceIndex: number): void {
+    this.optionGroups = this.optionGroups.map((g, i) =>
+      i !== groupIndex ? g : { ...g, opciones: g.opciones.filter((_, oi) => oi !== choiceIndex) }
+    );
+  }
+
+  saveOptions(): void {
+    if (!Number(this.optionsProductId)) { this.error.set('Selecciona un producto primero.'); return; }
+    const grupos = this.optionGroups
+      .filter(g => g.nombre.trim())
+      .map((g, gi) => ({
+        nombre: g.nombre.trim(),
+        obligatorio: Boolean(g.obligatorio),
+        seleccionMinima: g.obligatorio ? Math.max(1, Number(g.seleccionMinima || 1)) : Number(g.seleccionMinima || 0),
+        seleccionMaxima: Math.max(1, Number(g.seleccionMaxima || 1)),
+        ordenVisualizacion: gi + 1,
+        opciones: g.opciones
+          .filter(o => o.nombre.trim())
+          .map((o, oi) => ({
+            nombre: o.nombre.trim(),
+            precioAdicional: Math.max(0, toNumber(o.precioAdicional, 0)),
+            ordenVisualizacion: oi + 1
+          }))
+      }));
+    this.call(
+      this.api.put(`/api/v1/menu/administracion/productos/${Number(this.optionsProductId)}/opciones`, { grupos }),
+      r => (this.optionGroups = this.normalizeOptionGroups(r)),
+      'Opciones del plato guardadas.'
+    );
+  }
+
+  // --- INVENTARIO VISUAL (COMPRAS, MERMAS, RECETAS) ---
+  onSelectCompraInsumo(): void {
+    const ins = this.insumos().find(x => x.idInsumo === Number(this.compraAddInsumoId));
+    if (ins) this.compraAddCosto = ins.costoUnitario || 0;
+  }
+
+  agregarItemCompra(): void {
+    const id = Number(this.compraAddInsumoId);
+    if (!id || this.compraAddCant <= 0) return;
+    this.compraItems = [...this.compraItems, { idInsumo: id, cantidad: Number(this.compraAddCant), costoUnitario: Number(this.compraAddCosto) }];
+  }
+
+  quitarItemCompra(index: number): void {
+    this.compraItems = this.compraItems.filter((_, i) => i !== index);
+  }
+
+  nombreInsumo(id: number): string {
+    const found = this.insumos().find(x => x.idInsumo === id);
+    return found ? `${found.nombre} (${found.unidad})` : `Insumo #${id}`;
+  }
+
+  createPurchase(): void {
+    if (!this.compraProveedor.trim() || this.compraItems.length === 0) {
+      this.error.set('Ingresa el proveedor y agrega al menos un insumo.');
+      return;
+    }
+    this.call(
+      this.api.post('/api/v1/inventario/compras', {
+        proveedor: this.compraProveedor.trim(),
+        documento: this.compraDocumento.trim(),
+        observacion: this.compraObservacion.trim(),
+        items: this.compraItems
+      }),
+      () => {
+        this.compraItems = [];
+        this.compraProveedor = '';
+        this.compraDocumento = '';
+        this.compraObservacion = '';
+        this.loadSection();
+      },
+      'Compra de insumos ingresada.'
+    );
+  }
+
+  createWaste(): void {
+    if (!this.mermaInsumoId || this.mermaCantidad <= 0 || !this.mermaMotivo.trim()) {
+      this.error.set('Selecciona un insumo, cantidad válida y motivo.');
+      return;
+    }
+    this.call(
+      this.api.post('/api/v1/inventario/mermas', { idInsumo: Number(this.mermaInsumoId), cantidad: Number(this.mermaCantidad), motivo: this.mermaMotivo.trim() }),
+      () => { this.mermaMotivo = ''; this.loadSection(); },
+      'Merma registrada y stock descontado.'
+    );
+  }
+
+  loadRecipe(): void {
+    if (!Number(this.recipeProductId)) { this.error.set('Selecciona un producto.'); return; }
+    this.call(
+      this.api.get<any[]>(`/api/v1/inventario/recetas/${Number(this.recipeProductId)}`),
+      r => {
+        this.recipeIngredients = this.array(r).map(x => ({ idInsumo: Number(x.idInsumo), cantidadPorPlato: toNumber(x.cantidadPorPlato, 0) }));
+      },
+      'Receta consultada.'
+    );
+  }
+
+  addRecipeIngredient(): void {
+    if (!this.recipeAddInsumoId || this.recipeAddCant <= 0) {
+      this.error.set('Selecciona un insumo válido y una cantidad mayor a 0.');
+      return;
+    }
+    this.recipeIngredients = [...this.recipeIngredients.filter(x => x.idInsumo !== Number(this.recipeAddInsumoId)), { idInsumo: Number(this.recipeAddInsumoId), cantidadPorPlato: Number(this.recipeAddCant) }];
+  }
+
+  removeRecipeIngredient(idInsumo: number): void {
+    this.recipeIngredients = this.recipeIngredients.filter(x => x.idInsumo !== idInsumo);
+  }
+
+  saveRecipe(): void {
+    if (!Number(this.recipeProductId)) { this.error.set('Selecciona un producto.'); return; }
+    this.call(this.api.put(`/api/v1/inventario/recetas/${Number(this.recipeProductId)}`, this.recipeIngredients), r => {
+      this.recipeIngredients = this.array(r).map(x => ({ idInsumo: Number(x.idInsumo), cantidadPorPlato: toNumber(x.cantidadPorPlato, 0) }));
+    }, 'Receta guardada.');
+  }
+
+  requestStockAdjustment(row: any): void {
+    const stock = window.prompt('Nuevo stock contado:', String(row.stockActual ?? 0));
+    if (stock === null || stock.trim() === '' || Number(stock) < 0) return;
+    const reason = window.prompt('Motivo del ajuste:', 'Conteo físico en almacén');
+    if (!reason?.trim()) return;
+    this.call(this.api.post(`/api/v1/inventario/insumos/${row.idInsumo}/ajustes`, { nuevoStock: Number(stock), motivo: reason.trim() }), () => this.loadInventario(), 'Ajuste de stock registrado.');
+  }
+
+  loadInventoryAlerts(): void { this.call(this.api.get('/api/v1/inventario/alertas'), r => this.rows.set(this.array(r).map(normalizeInsumo)), 'Alertas consultadas.'); }
+  loadStockMovements(): void { this.call(this.api.get('/api/v1/inventario/movimientos'), r => this.rows.set(this.array(r)), 'Movimientos consultados.'); }
+  loadMissingSales(): void { this.call(this.api.get('/api/v1/inventario/faltantes-venta'), r => this.rows.set(this.array(r)), 'Faltantes de venta consultados.'); }
+
+  // --- REPORTES, CURVA POR HORA & AUDITORÍA ---
+  loadReports(): void {
+    this.call(
+      this.api.get('/api/v1/reportes/ventas-por-hora', { desde: this.from, hasta: this.to }),
+      r => this.rows.set(this.array(r)),
+      ''
+    );
+    this.api.get('/api/v1/reportes/platos-populares', { desde: this.from, hasta: this.to }).subscribe({
+      next: p => this.popularRows.set(this.array(p)),
+      error: () => {}
+    });
+  }
+
+  get chartHorasData(): { hora: number; pedidos: number; total: number; heightPct: number; peak: boolean }[] {
+    const byHour = new Map<number, { pedidos: number; total: number }>();
+    let maxTotal = 1;
+    let peakHour = -1;
+    let maxHourTotal = 0;
+    for (const r of this.rows()) {
+      const h = Number(r?.hora ?? 0);
+      const tot = toNumber(r?.total ?? r?.totalVendido ?? r?.importeTotal, 0);
+      const ped = Number(r?.pedidos ?? r?.cantidadPedidos ?? 0);
+      byHour.set(h, { pedidos: ped, total: tot });
+      if (tot > maxTotal) maxTotal = tot;
+      if (tot > maxHourTotal) { maxHourTotal = tot; peakHour = h; }
+    }
+    const hours = Array.from(new Set([...byHour.keys(), 12, 13, 14, 18, 19, 20, 21])).sort((a, b) => a - b);
+    return hours.map(h => {
+      const item = byHour.get(h) || { pedidos: 0, total: 0 };
+      return {
+        hora: h,
+        pedidos: item.pedidos,
+        total: item.total,
+        heightPct: item.total > 0 ? Math.max(18, Math.round((item.total / maxTotal) * 100)) : 6,
+        peak: h === peakHour && item.total > 0
+      };
+    });
+  }
+
+  get totalFacturadoDia(): number {
+    return this.rows().reduce((acc, r) => acc + toNumber(r?.total ?? r?.totalVendido ?? r?.importeTotal, 0), 0);
+  }
+
+  get totalPedidosDia(): number {
+    return this.rows().reduce((acc, r) => acc + Number(r?.pedidos ?? r?.cantidadPedidos ?? 0), 0);
+  }
+
+  get maxPopularUnidades(): number {
+    return Math.max(1, ...this.popularRows().map(p => Number(p?.unidades ?? p?.unidadesVendidas ?? p?.cantidad ?? p?.totalVendido ?? 0)));
+  }
+
+  exportExcel(): void {
+    const path = `/api/v1/reportes/ventas/exportar.xlsx?desde=${encodeURIComponent(this.from)}&hasta=${encodeURIComponent(this.to)}`;
+    this.api.download(path).subscribe({
+      next: b => this.saveBlob(b, 'NullPointer_POS_ventas.xlsx'),
+      error: e => this.error.set(extractErrorMessage(e, 'No se pudo exportar el reporte.'))
+    });
+  }
+
+  loadAudit(): void {
+    const routes: Record<string, string> = {
+      PEDIDOS: '/api/v1/auditoria/pedidos',
+      USUARIOS: '/api/v1/administracion/usuarios/auditoria',
+      CATALOGO: '/api/v1/menu/administracion/auditoria',
+      INVENTARIO: '/api/v1/inventario/auditoria-insumos'
+    };
+    this.call(this.api.get(routes[this.auditType] || routes['PEDIDOS']), r => this.rows.set(this.array(r)), '');
+  }
+
+  resolveActor(val: unknown): string {
+    const raw = String(val ?? 'Sistema');
+    const u = this.usuariosLista().find(x => String(x.idUsuario) === raw);
+    return u ? `${u.codigoTrabajador} · ${u.nombreCompleto}` : raw;
+  }
+
+  // --- COMPROBANTES STANDALONE TAB ---
+  searchLocalClient(): void {
+    const type = String(this.comprobante.tipoDocumento || '').toUpperCase();
+    const number = String(this.comprobante.numeroDocumento || '').trim();
+    this.call(this.api.get(`/api/v1/clientes/${type}/${encodeURIComponent(number)}`), r => {
+      this.comprobante.nombreCompleto = r?.nombreCompleto || r?.razonSocial || this.comprobante.nombreCompleto;
+      this.comprobante.direccion = r?.direccion || this.comprobante.direccion;
+      this.comprobante.telefono = r?.telefono || this.comprobante.telefono;
+      this.comprobante.correo = r?.correo || this.comprobante.correo;
+      this.invoiceResult.set(r);
+    }, 'Consulta de cliente completada.');
+  }
+
+  saveLocalClient(): void {
+    this.call(this.api.put('/api/v1/clientes', this.comprobante), r => this.invoiceResult.set(r), 'Cliente guardado en registro local.');
+  }
+
+  validateCustomer(): void {
+    this.call(this.api.post('/api/v1/comprobantes/datos-cliente/validar', {
+      tipoComprobante: this.comprobante.tipoComprobante,
+      modalidad: this.comprobante.modalidad,
+      tipoDocumento: this.comprobante.tipoDocumento,
+      numeroDocumento: this.comprobante.numeroDocumento,
+      nombreCompleto: this.comprobante.nombreCompleto,
+      direccion: this.comprobante.direccion,
+      telefono: this.comprobante.telefono,
+      correo: this.comprobante.correo
+    }), r => this.invoiceResult.set(r), 'Datos validados.');
+  }
+
+  demoInvoicePdf(): void {
+    this.api.downloadPost('/api/v1/comprobantes/demostracion/pdf', {
+      idPedido: Number(this.comprobante.idPedido),
+      tipoComprobante: this.comprobante.tipoComprobante,
+      modalidad: this.comprobante.modalidad,
+      tipoDocumento: this.comprobante.tipoDocumento,
+      numeroDocumento: this.comprobante.numeroDocumento,
+      nombreCompleto: this.comprobante.nombreCompleto,
+      direccion: this.comprobante.direccion,
+      telefono: this.comprobante.telefono,
+      correo: this.comprobante.correo
+    }, 'application/pdf').subscribe({
+      next: b => this.saveBlob(b, 'comprobante-demostracion.pdf'),
+      error: e => this.error.set(extractErrorMessage(e, 'No se pudo generar el PDF demostrativo.'))
+    });
+  }
+
+  emitInvoice(): void {
+    const payload = { ...this.comprobante, idPedido: Number(this.comprobante.idPedido), idPago: Number(this.comprobante.idPago) };
+    this.call(this.api.post('/api/v1/comprobantes/emitir', payload), r => {
+      const norm = normalizeComprobante(r);
+      this.invoiceResult.set(norm);
+      this.comprobanteEmitido.set(norm);
+    }, 'Emisión procesada por el backend.');
+  }
+
+  findInvoiceByPayment(): void {
+    if (!Number(this.comprobante.idPago)) { this.error.set('Ingresa el ID del pago.'); return; }
+    this.call(this.api.get(`/api/v1/comprobantes/por-pago/${Number(this.comprobante.idPago)}`), r => {
+      const norm = normalizeComprobante(r);
+      this.invoiceResult.set(norm);
+      this.comprobanteEmitido.set(norm);
+    }, 'Comprobante encontrado.');
+  }
+
+  downloadInvoiceXml(idParam?: number, numero?: string): void {
+    const id = idParam ?? this.invoiceResult()?.idComprobante ?? this.comprobanteEmitido()?.idComprobante;
+    if (!id) { this.error.set('Primero consulta o emite un comprobante.'); return; }
+    this.api.download(`/api/v1/comprobantes/${id}/xml`, 'application/xml').subscribe({
+      next: b => this.saveBlob(b, `${numero || 'comprobante-' + id}.xml`),
+      error: e => this.error.set(extractErrorMessage(e, 'No se pudo descargar el XML.'))
+    });
+  }
+
+  retryWhatsAppTicket(): void {
+    const id = this.invoiceResult()?.idTicket;
+    if (!id) { this.error.set('Primero envía un ticket para obtener su ID.'); return; }
+    this.call(this.api.post(`/api/v1/tickets/${id}/reintentar`, {}), r => this.invoiceResult.set(r), 'Reintento WhatsApp solicitado.');
+  }
+
+  private saveBlob(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;

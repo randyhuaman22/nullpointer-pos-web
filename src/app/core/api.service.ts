@@ -51,12 +51,12 @@ export class ApiService {
     return this.http.delete<T>(this.baseUrl() + path);
   }
 
-  download(path: string): Observable<Blob> {
+  download(path: string, accept = '*/*'): Observable<Blob> {
     const headers = new HttpHeaders({ Accept: accept });
     return this.http.get(this.baseUrl() + path, { headers, responseType: 'blob' });
   }
 
-  downloadPost(path: string, body: any): Observable<Blob> {
+  downloadPost(path: string, body: any, accept = 'application/pdf'): Observable<Blob> {
     const headers = new HttpHeaders({ Accept: accept });
     return this.http.post(this.baseUrl() + path, body, { headers, responseType: 'blob' });
   }

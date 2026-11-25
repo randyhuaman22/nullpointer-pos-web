@@ -109,3 +109,94 @@ Cuerpo de categoría:
   "areaNegocio": "JUGUERIA",
   "idCategoriaPadre": null,
   "ordenVisualizacion": 5
+}
+```
+
+Guardar opciones usa `{ "grupos": [...] }`. Cada grupo contiene `nombre`, `obligatorio`, `seleccionMinima`, `seleccionMaxima`, `ordenVisualizacion` y `opciones`; cada opción contiene `nombre`, `precioAdicional` y `ordenVisualizacion`.
+
+### Pedidos y cocina
+
+| Método | Endpoint | Uso |
+|---|---|---|
+| POST | `/api/v1/pedidos` | Crear pedido |
+| GET | `/api/v1/pedidos/salon-activos` | Pedidos activos |
+| GET | `/api/v1/pedidos/pendientes-cobro` | Pedidos para caja |
+| GET | `/api/v1/pedidos/{idPedido}` | Consultar pedido |
+| PUT | `/api/v1/pedidos/{idPedido}/detalles` | Modificar detalles del pedido |
+| POST | `/api/v1/pedidos/{idPedido}/enviar-cocina` | Enviar a cocina |
+| PATCH | `/api/v1/pedidos/detalle/{id}` | Cambiar estado de detalle |
+| PATCH | `/api/v1/pedidos/{idPedido}/descuento` | Aplicar descuento con motivo |
+| POST | `/api/v1/pedidos/{idPedido}/anular` | Anular con motivo |
+| GET | `/api/v1/cocina/pedidos` | KDS REST |
+
+Crear pedido: `{ "idMesa": 1, "observaciones": "", "detalles": [{ "idProducto": 1, "cantidad": 2, "observaciones": "", "opciones": [] }] }`.
+
+La selección de opciones debe enviar IDs de opción y cantidad; el backend valida pertenencia, vigencia y límites y calcula los recargos. No calcular precios finales en Angular.
+
+El KDS utiliza `idDetallePedido` de cada detalle para marcar un plato listo mediante PATCH. La cocina se suscribe al endpoint WebSocket `ws://localhost:8080/ws/cocina?token=<JWT>` usando STOMP y escucha `/topic/cocina` y `/topic/cocina/disponibilidad`. El Gateway exige un JWT válido y solo acepta el rol `COCINERO` o `ADMINISTRADOR` para el WebSocket.
+
+### Caja, cliente y comprobantes
+
+| Método | Endpoint | Uso |
+|---|---|---|
+| GET / POST | `/api/v1/caja/turno-abierto`, `/api/v1/caja/apertura` | Consultar y abrir turno |
+| POST | `/api/v1/caja/cobrar` | Pago en efectivo |
+| POST | `/api/v1/caja/cobrar-digital` | Yape, Plin o tarjeta |
+| POST | `/api/v1/caja/simulador-tarjeta` | Validar tarjeta ficticia en el simulador |
+| POST | `/api/v1/caja/cobrar-mixto` | Pago con partes |
+| POST | `/api/v1/caja/cierre` | Cerrar turno |
+| GET / PUT | `/api/v1/clientes/{tipoDocumento}/{numeroDocumento}` y `/api/v1/clientes` | Consultar y guardar cliente local |
+| POST | `/api/v1/comprobantes/datos-cliente/validar` | Validar datos del comprador |
+| POST | `/api/v1/comprobantes/demostracion/pdf` | PDF de vista previa sin valor tributario |
+| POST | `/api/v1/comprobantes/emitir` | Emisión hacia SUNAT Beta desde backend |
+| GET | `/api/v1/comprobantes/por-pago/{idPago}` | Consultar comprobante |
+| GET | `/api/v1/comprobantes/{idComprobante}/pdf` | Descargar PDF |
+| GET | `/api/v1/comprobantes/{idComprobante}/xml` | Descargar XML |
+| POST | `/api/v1/comprobantes/{idComprobante}/reenviar` | Reintentar envío SUNAT |
+| POST | `/api/v1/tickets/whatsapp` | Crear y enviar ticket PDF |
+| POST | `/api/v1/tickets/{idTicket}/reintentar` | Reintentar ticket |
+
+Pago efectivo: `{ "idPedido": 1, "importeRecibido": 50, "idempotencia": "clave-unica" }`.
+
+Pago digital: `{ "idPedido": 1, "metodo": "YAPE", "numeroOperacion": "123456", "ultimosCuatroDigitos": "0000", "idempotencia": "clave-unica" }`.
+
+Simulador de tarjeta (usar exclusivamente datos ficticios): `{ "numeroTarjeta": "4111111111111111", "mesVencimiento": 12, "anioVencimiento": 2030, "cvv": "123", "titular": "CLIENTE DE PRUEBA" }`. La respuesta simulada incluye `numeroOperacion` y `ultimosCuatroDigitos`; la web los coloca en el formulario de pago. La simulación no registra ni confirma por sí sola un cobro.
+
+Pago mixto: `{ "idPedido": 1, "idempotencia": "clave-unica", "partes": [{ "metodo": "EFECTIVO", "importe": 10 }] }`.
+
+La aplicación web no almacena certificados ni secretos SUNAT/Green-API. Configura las credenciales únicamente en el backend. El envío de WhatsApp responde `PENDIENTE_CONFIGURACION` si no está configurado Green-API. La consulta DNI/RUC local puede devolver datos ficticios de demostración; no es una conexión con RENIEC.
+
+### Inventario
+
+| Método | Endpoint | Uso |
+|---|---|---|
+| GET / POST | `/api/v1/inventario/insumos` | Listar y crear insumos |
+| PUT | `/api/v1/inventario/insumos/{idInsumo}` | Editar datos maestros, sin cambiar stock actual |
+| PATCH | `/api/v1/inventario/insumos/{idInsumo}/activar` o `/desactivar` | Activar/desactivar |
+| POST | `/api/v1/inventario/insumos/{idInsumo}/ajustes` | Ajustar stock contado con motivo |
+| GET / POST | `/api/v1/inventario/compras` | Consultar y registrar compras |
+| POST | `/api/v1/inventario/mermas` | Registrar merma |
+| GET / PUT | `/api/v1/inventario/recetas/{idProducto}` | Consultar y guardar receta |
+| GET | `/api/v1/inventario/alertas` | Alertas de stock |
+| GET | `/api/v1/inventario/movimientos` | Movimientos |
+| GET | `/api/v1/inventario/faltantes-venta` | Faltantes registrados por venta |
+| GET | `/api/v1/inventario/auditoria-insumos` | Auditoría de insumos |
+
+**Contrato importante de recetas:** `PUT /api/v1/inventario/recetas/{idProducto}` recibe directamente un arreglo JSON, no un objeto con propiedad `ingredientes`:
+
+```json
+[
+  { "idInsumo": 1, "cantidadPorPlato": 0.25 },
+  { "idInsumo": 2, "cantidadPorPlato": 0.10 }
+]
+```
+
+Compra recibe `{ "proveedor": "...", "documento": "...", "observacion": "...", "items": [{ "idInsumo": 1, "cantidad": 2, "costoUnitario": 12.5 }] }`. Merma recibe `{ "idInsumo": 1, "cantidad": 0.5, "motivo": "..." }`. Ajuste recibe `{ "nuevoStock": 4, "motivo": "Conteo físico" }`.
+
+## Roles y permisos de pantalla
+
+La navegación muestra módulos según el rol recibido en `usuario.rol`: `ADMINISTRADOR`, `MOZO`, `COCINERO`, `CAJERO` o `ALMACENERO`. Los servicios siguen siendo la autoridad: si la API niega una operación, la web muestra el mensaje devuelto por Spring.
+
+## Nota sobre los 401 del nuevo backend
+
+El backend incorpora manejadores globales en Caja e Inventario y permite despachos internos `/error` para evitar que una excepción de negocio se convierta en un falso 401. Por ello, un `404` por no tener turno de caja o un `409` por operación duplicada debe mostrarse como tal y no interpretarse como sesión expirada.
