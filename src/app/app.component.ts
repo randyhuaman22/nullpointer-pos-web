@@ -484,7 +484,7 @@ export class AppComponent implements OnDestroy {
 
   // --- TIEMPO REAL + POLLING RESILIENTE AUTOMÁTICO + SINCRONIZACIÓN OFFLINE ---
   private startLiveInfrastructure(): void {
-    this.realtime.unlockAudio();
+    this.realtime.requestBrowserPermission();
     const token = localStorage.getItem('np_token') || '';
     if (!token) return;
     this.realtime.connect(
@@ -510,7 +510,7 @@ export class AppComponent implements OnDestroy {
           // Respaldo continuo cada 2.5s aun con WS activo: garantiza 100% actualizaciones y alertas automáticas sin presionar F5
           this.recargarOperacionEnVivo(false);
         }
-      }, 2500);
+      }, 4500);
     }
   }
 
@@ -2743,3 +2743,30 @@ export class AppComponent implements OnDestroy {
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.success.set(`Archivo ${filename} descargado.`);
+  }
+
+  // --- HELPERS DE VISUALIZACIÓN ---
+  readonly menuGroups = ['OPERACIÓN', 'CATÁLOGO', 'ALMACÉN', 'ADMINISTRACIÓN', 'SISTEMA'];
+  menuByGroup(group: string) { return this.visibleMenu().filter(x => x.group === group); }
+  formatCentimos(cents: number): string { return dinero(cents); }
+  formatSoles(amount: unknown): string { return dineroSoles(amount); }
+  toNum(v: unknown): number {
+    const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(',', '.'));
+    return Number.isFinite(n) ? n : 0;
+  }
+  get subtotalComandaCentimos(): number { return Math.round(this.totalComandaCentimos / 1.18); }
+  get igvComandaCentimos(): number { return this.totalComandaCentimos - this.subtotalComandaCentimos; }
+  nombreMesaPorId(id: number): string { return this.mesas().find(m => m.idMesa === id)?.codigoMesa || String(id); }
+  stockPct(ins: any): number {
+    const min = this.toNum(ins?.stockMinimo);
+    const act = this.toNum(ins?.stockActual);
+    return min > 0 ? Math.max(0, Math.min(100, Math.round((act / (min * 2)) * 100))) : 100;
+  }
+  horaLima(iso?: string | null): string { return formatearHoraLima(iso); }
+  keys(row: any): string[] { return Object.keys(row || {}).filter(k => !['opciones', 'detalles', 'ingredientes', 'xmlFirmado'].includes(k)).slice(0, 9); }
+  value(row: any, ...keys: string[]): any { for (const k of keys) if (row?.[k] !== undefined && row?.[k] !== null) return row[k]; return '—'; }
+  asText(v: any): string { return typeof v === 'object' ? JSON.stringify(v) : String(v ?? '—'); }
+}
