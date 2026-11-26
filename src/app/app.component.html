@@ -1670,3 +1670,29 @@
       <label>Rol</label><select [(ngModel)]="form.rol"><option>ADMINISTRADOR</option><option>MOZO</option><option>COCINERO</option><option>CAJERO</option><option>ALMACENERO</option></select>
     } @else if (section() === 'inventario') {
       <label>Código</label><input [(ngModel)]="form.codigo"><label>Nombre</label><input [(ngModel)]="form.nombre"><label>Unidad</label><input [(ngModel)]="form.unidad">
+      @if (!editing()) { <label>Stock inicial</label><input type="number" [(ngModel)]="form.stockInicial"> }
+      <label>Stock mínimo</label><input type="number" [(ngModel)]="form.stockMinimo"><label>Costo unitario</label><input type="number" [(ngModel)]="form.costoUnitario">
+    } @else if (section() === 'mesas') {
+      <label>Código de mesa</label><input [(ngModel)]="form.codigoMesa"><label>Área</label><input [(ngModel)]="form.nombreArea"><label>Capacidad</label><input type="number" [(ngModel)]="form.capacidad">
+    } @else if (section() === 'menu') {
+      <label>Código</label><input [(ngModel)]="form.codigoProducto">
+      <label>Nombre</label><input [(ngModel)]="form.nombre">
+      <label>Descripción</label><textarea [(ngModel)]="form.descripcion"></textarea>
+      <label>Precio (S/)</label><input type="number" step="0.01" [(ngModel)]="form.precioUnitario">
+      @if (categoriasAdmin().length > 0) {
+        <label>Categoría</label>
+        <select [(ngModel)]="form.idCategoria">
+          @for (c of categoriasAdmin(); track c.idCategoria) { <option [ngValue]="c.idCategoria">{{c.nombre}}</option> }
+        </select>
+      } @else {
+        <label>ID categoría</label><input type="number" [(ngModel)]="form.idCategoria">
+      }
+      @if (estacionesLista().length > 0) {
+        <label>Estación de cocina</label>
+        <select [(ngModel)]="form.idEstacionCocina">
+          @for (e of estacionesLista(); track e.idEstacion) { <option [ngValue]="e.idEstacion">{{e.nombre}}</option> }
+        </select>
+      } @else {
+        <label>ID estación</label><input type="number" [(ngModel)]="form.idEstacionCocina">
+      }
+      <label>Disponible</label><select [(ngModel)]="form.disponible"><option [ngValue]="true">Sí</option><option [ngValue]="false">No</option></select>
