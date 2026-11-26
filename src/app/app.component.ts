@@ -484,7 +484,7 @@ export class AppComponent implements OnDestroy {
 
   // --- TIEMPO REAL + POLLING RESILIENTE AUTOMÁTICO + SINCRONIZACIÓN OFFLINE ---
   private startLiveInfrastructure(): void {
-    this.realtime.requestBrowserPermission();
+    this.realtime.unlockAudio();
     const token = localStorage.getItem('np_token') || '';
     if (!token) return;
     this.realtime.connect(
@@ -510,7 +510,7 @@ export class AppComponent implements OnDestroy {
           // Respaldo continuo cada 2.5s aun con WS activo: garantiza 100% actualizaciones y alertas automáticas sin presionar F5
           this.recargarOperacionEnVivo(false);
         }
-      }, 4500);
+      }, 2500);
     }
   }
 

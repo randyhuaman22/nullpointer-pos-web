@@ -1696,3 +1696,11 @@
         <label>ID estación</label><input type="number" [(ngModel)]="form.idEstacionCocina">
       }
       <label>Disponible</label><select [(ngModel)]="form.disponible"><option [ngValue]="true">Sí</option><option [ngValue]="false">No</option></select>
+    } @else if (section() === 'categorias') {
+      <label>Nombre</label><input [(ngModel)]="form.nombre"><label>Descripción</label><textarea [(ngModel)]="form.descripcion"></textarea><label>Área</label><select [(ngModel)]="form.areaNegocio">@for (a of areas; track a.code) { <option [value]="a.code">{{a.label}}</option> }</select>
+    } @else if (section() === 'estaciones') {
+      <label>Nombre de estación</label><input [(ngModel)]="form.nombre">
+    }
+    <div class="modal-actions"><button type="button" class="secondary" (click)="modal.set(false)">Cancelar</button><button type="button" class="primary" (click)="saveEntity()" [disabled]="busy()">Guardar</button></div>
+  </div></div>
+}
