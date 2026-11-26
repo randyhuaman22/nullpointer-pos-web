@@ -272,3 +272,40 @@ export class RealtimeNotificationsService {
       { freq: 1046.5, delay: 0.16, dur: 0.38, gain: 0.3 }
     ]);
   }
+
+  playReadyBell(): void {
+    if (!this.soundEnabled()) return;
+    this.playNotes([
+      { freq: 659.25, delay: 0, dur: 0.2, gain: 0.22 },
+      { freq: 783.99, delay: 0.12, dur: 0.22, gain: 0.26 },
+      { freq: 1046.5, delay: 0.24, dur: 0.42, gain: 0.3 }
+    ]);
+  }
+
+  private playNotes(notes: { freq: number; delay: number; dur: number; gain: number }[]): void {
+    try {
+      const AudioCtor = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtor) return;
+      if (!this.audioCtx) this.audioCtx = new AudioCtor();
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume();
+      }
+      const now = this.audioCtx.currentTime;
+      for (const n of notes) {
+        const osc = this.audioCtx.createOscillator();
+        const gainNode = this.audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(n.freq, now + n.delay);
+        gainNode.gain.setValueAtTime(0.001, now + n.delay);
+        gainNode.gain.linearRampToValueAtTime(n.gain, now + n.delay + 0.015);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, now + n.delay + n.dur);
+        osc.connect(gainNode);
+        gainNode.connect(this.audioCtx.destination);
+        osc.start(now + n.delay);
+        osc.stop(now + n.delay + n.dur + 0.02);
+      }
+    } catch {
+      // Autoplay policies may block sound before first interaction
+    }
+  }
+}
